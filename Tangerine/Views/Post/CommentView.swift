@@ -13,6 +13,7 @@ struct CommentView: View {
     var isCollapsed: Bool
     var hiddenDescendantCount: Int
     var depthOverflow: Int
+    var siblingPosition: (index: Int, total: Int)?
     var onToggleCollapse: (() -> Void)?
     var onReply: (() -> Void)?
     var onEdit: (() -> Void)?
@@ -40,6 +41,7 @@ struct CommentView: View {
         isCollapsed: Bool = false,
         hiddenDescendantCount: Int = 0,
         depthOverflow: Int = 0,
+        siblingPosition: (index: Int, total: Int)? = nil,
         onToggleCollapse: (() -> Void)? = nil,
         onReply: (() -> Void)? = nil,
         onEdit: (() -> Void)? = nil,
@@ -51,6 +53,7 @@ struct CommentView: View {
         self.isCollapsed = isCollapsed
         self.hiddenDescendantCount = hiddenDescendantCount
         self.depthOverflow = depthOverflow
+        self.siblingPosition = siblingPosition
         self.onToggleCollapse = onToggleCollapse
         self.onReply = onReply
         self.onEdit = onEdit
@@ -122,6 +125,13 @@ struct CommentView: View {
                 } else {
                     Spacer(minLength: 4)
                 }
+            }
+
+            if let siblingPosition, siblingPosition.total > 1 {
+                Text("\(siblingPosition.index)/\(siblingPosition.total)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
             }
 
             if account.isSignedIn, !isCollapsed {

@@ -5,11 +5,10 @@
 //  Created by Forest Katsch on 12/5/26.
 //
 
-import Defaults
 import SwiftUI
 
 /// One depth level in Paged comment mode: shows the currently selected sibling at this depth
-/// alongside controls and horizontal swipe gestures to page through its siblings.
+/// in a real-time horizontal pager alongside its siblings.
 struct PagedCommentLevel: Identifiable, Hashable, Sendable {
     let parentKey: String
     let depth: Int
@@ -49,19 +48,43 @@ enum PagedCommentChain {
 
         return levels
     }
+
+    /// Smoothly interpolates the visible height between adjacent sibling pages during a live
+    /// horizontal swipe, clamping safely at edges during rubber-banding and falling back when
+    /// off-screen siblings have not been measured yet.
+    nonisolated static func interpolatedHeight(
+        siblingIds: [Comment.ID],
+        selectedIndex: Int,
+        progress: CGFloat,
+        heights: [Comment.ID: CGFloat]
+    ) -> CGFloat? {
+        guard !siblingIds.isEmpty else { return nil }
+
+        let clampedProgress = min(max(progress, 0), CGFloat(siblingIds.count - 1))
+        let lowerIndex = Int(floor(clampedProgress))
+        let upperIndex = min(lowerIndex + 1, siblingIds.count - 1)
+        let fraction = clampedProgress - CGFloat(lowerIndex)
+
+        let lowerHeight = heights[siblingIds[lowerIndex]]
+        let upperHeight = heights[siblingIds[upperIndex]]
+
+        switch (lowerHeight, upperHeight) {
+        case let (low?, high?):
+            return low + (high - low) * fraction
+        case let (low?, nil):
+            return low
+        case let (nil, high?):
+            return high
+        case (nil, nil):
+            guard siblingIds.indices.contains(selectedIndex) else { return nil }
+            return heights[siblingIds[selectedIndex]]
+        }
+    }
 }
 
-/// Renders a recursive chain of paged comment levels directly inside a parent `LazyVStack`.
+/// Renders a flat vertical chain of full-width, independently swipeable comment levels inside
+/// a parent `LazyVStack`.
 struct PagedCommentRows: View {
-    private static let colorfulPalette: [Color] = [.red, .orange, .yellow, .green, .teal, .blue, .purple]
-    private static let indentBarWidth: CGFloat = 2
-
-    @Default(.commentPalette)
-    private var commentPalette
-
-    @Environment(\.horizontalSizeClass)
-    private var horizontalSizeClass
-
     var levels: [PagedCommentLevel]
     var post: Post?
     var horizontalPadding: CGFloat = .spacingHorizontal
@@ -71,78 +94,35 @@ struct PagedCommentRows: View {
     var onDelete: ((Comment) -> Void)?
     var onError: ((Error) -> Void)?
 
-    private var indentStep: CGFloat {
-        horizontalSizeClass == .compact ? 11 : 16
-    }
-
-    private var maxVisualDepth: Int {
-        horizontalSizeClass == .compact ? 6 : 10
-    }
-
-    private func barColor(for level: Int) -> Color {
-        let base: Color = switch commentPalette {
-        case .minimal: .gray
-        case .colorful: Self.colorfulPalette[level % Self.colorfulPalette.count]
-        }
-        #if os(visionOS)
-            return base
-        #else
-            return base.opacity(0.45)
-        #endif
-    }
-
     var body: some View {
         ForEach(levels) { level in
-            let visualDepth = min(level.depth, maxVisualDepth)
-            let depthOverflow = max(0, level.depth - maxVisualDepth)
-            let hasNextDepth = level.depth + 1 < levels.count
-
-            PagedLevelCard(
-                level: level,
-                post: post,
-                depthOverflow: depthOverflow,
-                onSelect: { newIndex in
-                    onSelect(level.parentKey, newIndex)
-                },
-                onReply: onReply,
-                onEdit: onEdit,
-                onDelete: onDelete,
-                onError: onError
-            )
-            .padding(.leading, CGFloat(visualDepth) * indentStep)
-            .overlay(alignment: .leading) {
-                if visualDepth > 0 {
-                    HStack(alignment: .top, spacing: indentStep - Self.indentBarWidth) {
-                        ForEach(0 ..< visualDepth, id: \.self) { idx in
-                            let continuesFromAbove = idx < visualDepth - 1
-                            let continuesBelow = hasNextDepth
-                            let topRadius = continuesFromAbove ? 0 : Self.indentBarWidth / 2
-                            let bottomRadius = continuesBelow ? 0 : Self.indentBarWidth / 2
-
-                            UnevenRoundedRectangle(
-                                topLeadingRadius: topRadius,
-                                bottomLeadingRadius: bottomRadius,
-                                bottomTrailingRadius: bottomRadius,
-                                topTrailingRadius: topRadius
-                            )
-                            .fill(barColor(for: idx))
-                            .frame(width: Self.indentBarWidth)
-                            .padding(.top, continuesFromAbove ? 0 : 10)
-                            .padding(.bottom, continuesBelow ? 0 : 10)
-                        }
-                    }
-                    .allowsHitTesting(false)
+            VStack(alignment: .leading, spacing: 0) {
+                if level.depth > 0 {
+                    Divider()
+                        .padding(.horizontal, horizontalPadding)
                 }
+
+                PagedLevelPager(
+                    level: level,
+                    post: post,
+                    horizontalPadding: horizontalPadding,
+                    onSelect: { newIndex in
+                        onSelect(level.parentKey, newIndex)
+                    },
+                    onReply: onReply,
+                    onEdit: onEdit,
+                    onDelete: onDelete,
+                    onError: onError
+                )
             }
-            .padding(.horizontal, horizontalPadding)
         }
     }
 }
 
-private struct PagedLevelCard: View {
+private struct PagedLevelPager: View {
     let level: PagedCommentLevel
     let post: Post?
-    let depthOverflow: Int
+    let horizontalPadding: CGFloat
     let onSelect: (Int) -> Void
     let onReply: ((Comment) -> Void)?
     let onEdit: ((Comment) -> Void)?
@@ -150,122 +130,142 @@ private struct PagedLevelCard: View {
     let onError: ((Error) -> Void)?
 
     @State
-    private var dragOffset: CGFloat = 0
+    private var scrolledId: Comment.ID?
+
+    @State
+    private var scrollProgress: CGFloat
+
+    @State
+    private var siblingHeights: [Comment.ID: CGFloat] = [:]
 
     @State
     private var pageHapticTrigger = 0
 
-    private var hasPrevious: Bool { level.selectedIndex > 0 }
-    private var hasNext: Bool { level.selectedIndex + 1 < level.siblings.count }
-    private var hasMultiple: Bool { level.siblings.count > 1 }
+    init(
+        level: PagedCommentLevel,
+        post: Post?,
+        horizontalPadding: CGFloat,
+        onSelect: @escaping (Int) -> Void,
+        onReply: ((Comment) -> Void)?,
+        onEdit: ((Comment) -> Void)?,
+        onDelete: ((Comment) -> Void)?,
+        onError: ((Error) -> Void)?
+    ) {
+        self.level = level
+        self.post = post
+        self.horizontalPadding = horizontalPadding
+        self.onSelect = onSelect
+        self.onReply = onReply
+        self.onEdit = onEdit
+        self.onDelete = onDelete
+        self.onError = onError
+        _scrolledId = State(initialValue: level.current.id)
+        _scrollProgress = State(initialValue: CGFloat(level.selectedIndex))
+    }
+
+    private var verticalPadding: CGFloat {
+        level.depth == 0 ? 14 : 12
+    }
+
+    private var interpolatedHeight: CGFloat? {
+        PagedCommentChain.interpolatedHeight(
+            siblingIds: level.siblings.map(\.id),
+            selectedIndex: level.selectedIndex,
+            progress: scrollProgress,
+            heights: siblingHeights
+        )
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: .spacingSmall) {
-            if hasMultiple {
-                HStack(spacing: .spacingSmall) {
-                    Button {
-                        step(-1)
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.caption.weight(.semibold))
-                            .frame(width: 24, height: 24)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!hasPrevious)
-                    .foregroundStyle(hasPrevious ? .secondary : .quaternary)
-                    .accessibilityLabel("comment.paged.previous")
-
-                    Text("\(level.selectedIndex + 1) / \(level.siblings.count)")
-                        .font(.caption.monospacedDigit().weight(.medium))
-                        .foregroundStyle(.secondary)
-
-                    Button {
-                        step(1)
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .frame(width: 24, height: 24)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!hasNext)
-                    .foregroundStyle(hasNext ? .secondary : .quaternary)
-                    .accessibilityLabel("comment.paged.next")
-
-                    Spacer()
-                }
-                .padding(.top, 2)
-            }
-
+        if level.siblings.count <= 1 {
             CommentView(
                 level.current,
                 post: post,
-                depthOverflow: depthOverflow,
                 onReply: onReply.map { reply in { reply(level.current) } },
                 onEdit: onEdit.map { edit in { edit(level.current) } },
                 onDelete: onDelete.map { delete in { delete(level.current) } },
                 onError: onError
             )
-        }
-        .padding(.vertical, 12)
-        .padding(.horizontal, hasMultiple ? 12 : 0)
-        .background {
-            if hasMultiple {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(.fill.quinary)
-            }
-        }
-        .padding(.vertical, hasMultiple ? 4 : 0)
-        .offset(x: dragOffset)
-        .contentShape(.rect)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 24)
-                .onChanged { value in
-                    guard hasMultiple,
-                          abs(value.translation.width) > abs(value.translation.height) * 1.35
-                    else {
-                        return
-                    }
-
-                    let raw = value.translation.width
-                    // Rubber-band gently when pulling past the first or last sibling.
-                    if (raw > 0 && !hasPrevious) || (raw < 0 && !hasNext) {
-                        dragOffset = raw * 0.2
-                    } else {
-                        dragOffset = raw * 0.45
-                    }
-                }
-                .onEnded { value in
-                    guard hasMultiple else { return }
-
-                    let isHorizontal = abs(value.translation.width) > abs(value.translation.height) * 1.2
-                    let threshold: CGFloat = 48
-                    let predicted = value.predictedEndTranslation.width
-
-                    if isHorizontal {
-                        if (value.translation.width < -threshold || predicted < -140), hasNext {
-                            step(1)
-                        } else if (value.translation.width > threshold || predicted > 140), hasPrevious {
-                            step(-1)
+            .padding(.vertical, verticalPadding)
+            .padding(.horizontal, horizontalPadding)
+        } else {
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 0) {
+                    ForEach(Array(level.siblings.enumerated()), id: \.element.id) { index, sibling in
+                        CommentView(
+                            sibling,
+                            post: post,
+                            siblingPosition: (index: index + 1, total: level.siblings.count),
+                            onReply: onReply.map { reply in { reply(sibling) } },
+                            onEdit: onEdit.map { edit in { edit(sibling) } },
+                            onDelete: onDelete.map { delete in { delete(sibling) } },
+                            onError: onError
+                        )
+                        .padding(.vertical, verticalPadding)
+                        .padding(.horizontal, horizontalPadding)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.size.height
+                        } action: { height in
+                            if height > 0, abs((siblingHeights[sibling.id] ?? 0) - height) > 0.5 {
+                                siblingHeights[sibling.id] = height
+                            }
                         }
-                    }
-
-                    withAnimation(.snappy(duration: 0.22)) {
-                        dragOffset = 0
+                        .frame(height: interpolatedHeight, alignment: .top)
+                        .clipped()
+                        .containerRelativeFrame(.horizontal)
+                        .id(sibling.id)
                     }
                 }
-        )
-        .sensoryFeedback(.selection, trigger: pageHapticTrigger)
-    }
-
-    private func step(_ delta: Int) {
-        let target = level.selectedIndex + delta
-        guard (0 ..< level.siblings.count).contains(target) else { return }
-        pageHapticTrigger += 1
-        withAnimation(.snappy(duration: 0.22)) {
-            dragOffset = 0
-            onSelect(target)
+                .scrollTargetLayout()
+            }
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $scrolledId)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                let width = geometry.containerSize.width
+                guard width > 0 else { return CGFloat(level.selectedIndex) }
+                return (geometry.contentOffset.x + geometry.contentInsets.leading) / width
+            } action: { _, newProgress in
+                if abs(scrollProgress - newProgress) > 0.001 {
+                    scrollProgress = newProgress
+                }
+            }
+            .frame(height: interpolatedHeight, alignment: .top)
+            .onChange(of: scrolledId) { _, newId in
+                guard let newId,
+                      let newIndex = level.siblings.firstIndex(where: { $0.id == newId }),
+                      newIndex != level.selectedIndex
+                else {
+                    return
+                }
+                pageHapticTrigger += 1
+                withAnimation(.snappy(duration: 0.22)) {
+                    onSelect(newIndex)
+                }
+            }
+            .onChange(of: level.current.id) { _, targetId in
+                if scrolledId != targetId {
+                    withAnimation(.snappy(duration: 0.24)) {
+                        scrolledId = targetId
+                    }
+                }
+            }
+            .accessibilityAdjustableAction { direction in
+                let delta = switch direction {
+                case .increment: 1
+                case .decrement: -1
+                @unknown default: 0
+                }
+                let target = level.selectedIndex + delta
+                guard level.siblings.indices.contains(target) else { return }
+                pageHapticTrigger += 1
+                withAnimation(.snappy(duration: 0.24)) {
+                    scrolledId = level.siblings[target].id
+                    onSelect(target)
+                }
+            }
+            .sensoryFeedback(.selection, trigger: pageHapticTrigger)
         }
     }
 }

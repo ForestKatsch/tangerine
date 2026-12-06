@@ -387,7 +387,6 @@ struct PostScreen: View {
                                 actionError = err.localizedDescription
                             }
                         )
-                        .padding(.top, .spacingSmall)
                     } else {
                         CommentTreeRows(
                             rows: visibleRows,

@@ -766,6 +766,22 @@ struct PagedCommentChainTests {
         )
         #expect(switchedGrandchild.map(\.current.id) == ["r1", "r1-c1", "r1-c1-g2"])
     }
+
+    @Test("Interpolates sibling heights smoothly during live swipes and clamps at edges")
+    func interpolatesSiblingHeights() {
+        let ids = ["a", "b", "c"]
+        let heights: [String: CGFloat] = ["a": 100, "b": 300, "c": 200]
+
+        #expect(PagedCommentChain.interpolatedHeight(siblingIds: ids, selectedIndex: 0, progress: 0, heights: heights) == 100)
+        #expect(PagedCommentChain.interpolatedHeight(siblingIds: ids, selectedIndex: 0, progress: 0.5, heights: heights) == 200)
+        #expect(PagedCommentChain.interpolatedHeight(siblingIds: ids, selectedIndex: 1, progress: 1.25, heights: heights) == 275)
+        // Clamps safely during edge rubber-banding.
+        #expect(PagedCommentChain.interpolatedHeight(siblingIds: ids, selectedIndex: 0, progress: -0.4, heights: heights) == 100)
+        #expect(PagedCommentChain.interpolatedHeight(siblingIds: ids, selectedIndex: 2, progress: 2.6, heights: heights) == 200)
+        // Falls back cleanly when the target neighbor is not yet measured.
+        #expect(PagedCommentChain.interpolatedHeight(siblingIds: ids, selectedIndex: 0, progress: 0.4, heights: ["a": 100]) == 100)
+        #expect(PagedCommentChain.interpolatedHeight(siblingIds: ids, selectedIndex: 2, progress: 0.0, heights: ["c": 200]) == 200)
+    }
 }
 
 @Suite("Search & User Comments")
