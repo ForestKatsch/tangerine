@@ -363,7 +363,9 @@ private struct PagedCommentNode: View {
             .padding(horizontalSafeAreaInsets)
 
             if !comment.children.isEmpty {
-                Divider()
+                Rectangle()
+                    .fill(.separator)
+                    .frame(height: 1)
                     .padding(.horizontal, horizontalPadding)
                     .frame(maxWidth: maxContentWidth)
                     .frame(maxWidth: .infinity)

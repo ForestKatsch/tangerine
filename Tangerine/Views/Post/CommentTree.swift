@@ -75,7 +75,9 @@ struct CommentTreeRows: View {
         ForEach(rows) { row in
             VStack(alignment: .leading, spacing: 0) {
                 if row.depth == 0, !row.isFirstRoot {
-                    Divider()
+                    Rectangle()
+                        .fill(.separator)
+                        .frame(height: 1)
                         .padding(.horizontal, horizontalPadding)
                 }
 

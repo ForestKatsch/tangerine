@@ -338,13 +338,8 @@ struct PostScreen: View {
                     header
                         .padding(.top)
                         .padding(.horizontal, .spacingHorizontal)
-                        .padding(.bottom, .spacingLarge)
+                        .padding(.bottom, .spacingMedium)
                         .frame(maxWidth: 740, alignment: .leading)
-                        .frame(maxWidth: .infinity)
-                        .padding(horizontalSafeInsets)
-
-                    Divider()
-                        .frame(maxWidth: 740)
                         .frame(maxWidth: .infinity)
                         .padding(horizontalSafeInsets)
 
