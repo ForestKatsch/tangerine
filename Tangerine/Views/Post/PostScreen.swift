@@ -111,10 +111,6 @@ struct PostScreen: View {
         allComments.map(\.id)
     }
 
-    private var pagedLevels: [PagedCommentLevel] {
-        PagedCommentChain.resolve(roots: allComments, selection: pagedSelection)
-    }
-
     private var isFavorited: Bool {
         account.isFavorited(itemId: post.id, serverValue: post.isFavorited)
     }
@@ -367,13 +363,11 @@ struct PostScreen: View {
                     }
 
                     if commentDisplayMode == .paged, trimmedSearch.isEmpty {
-                        PagedCommentRows(
-                            levels: pagedLevels,
+                        PagedCommentTree(
+                            roots: allComments,
+                            selection: $pagedSelection,
                             post: post,
                             horizontalPadding: .spacingHorizontal,
-                            onSelect: { parentKey, index in
-                                pagedSelection[parentKey] = index
-                            },
                             onReply: account.isSignedIn ? { comment in
                                 replyTarget = ReplyTarget(comment: comment)
                             } : nil,

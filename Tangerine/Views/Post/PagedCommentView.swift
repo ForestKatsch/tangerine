@@ -8,7 +8,7 @@
 import SwiftUI
 
 /// One depth level in Paged comment mode: shows the currently selected sibling at this depth
-/// in a real-time horizontal pager alongside its siblings.
+/// alongside its sibling list and active index.
 struct PagedCommentLevel: Identifiable, Hashable, Sendable {
     let parentKey: String
     let depth: Int
@@ -82,48 +82,44 @@ enum PagedCommentChain {
     }
 }
 
-/// Renders a flat vertical chain of full-width, independently swipeable comment levels inside
-/// a parent `LazyVStack`.
-struct PagedCommentRows: View {
-    var levels: [PagedCommentLevel]
+/// Renders comments in recursive Paged mode: each sibling page contains the comment AND its own
+/// recursive child pager beneath it, so swiping a parent slides its entire active thread together
+/// while swiping a child pages only that child subtree beneath its stationary ancestors.
+struct PagedCommentTree: View {
+    var roots: [Comment]
+    @Binding var selection: [String: Int]
     var post: Post?
     var horizontalPadding: CGFloat = .spacingHorizontal
-    var onSelect: (String, Int) -> Void
     var onReply: ((Comment) -> Void)?
     var onEdit: ((Comment) -> Void)?
     var onDelete: ((Comment) -> Void)?
     var onError: ((Error) -> Void)?
 
     var body: some View {
-        ForEach(levels) { level in
-            VStack(alignment: .leading, spacing: 0) {
-                if level.depth > 0 {
-                    Divider()
-                        .padding(.horizontal, horizontalPadding)
-                }
-
-                PagedLevelPager(
-                    level: level,
-                    post: post,
-                    horizontalPadding: horizontalPadding,
-                    onSelect: { newIndex in
-                        onSelect(level.parentKey, newIndex)
-                    },
-                    onReply: onReply,
-                    onEdit: onEdit,
-                    onDelete: onDelete,
-                    onError: onError
-                )
-            }
+        if !roots.isEmpty {
+            PagedCommentPager(
+                parentKey: PagedCommentChain.rootKey,
+                siblings: roots,
+                depth: 0,
+                post: post,
+                horizontalPadding: horizontalPadding,
+                selection: $selection,
+                onReply: onReply,
+                onEdit: onEdit,
+                onDelete: onDelete,
+                onError: onError
+            )
         }
     }
 }
 
-private struct PagedLevelPager: View {
-    let level: PagedCommentLevel
+private struct PagedCommentPager: View {
+    let parentKey: String
+    let siblings: [Comment]
+    let depth: Int
     let post: Post?
     let horizontalPadding: CGFloat
-    let onSelect: (Int) -> Void
+    @Binding var selection: [String: Int]
     let onReply: ((Comment) -> Void)?
     let onEdit: ((Comment) -> Void)?
     let onDelete: ((Comment) -> Void)?
@@ -142,67 +138,84 @@ private struct PagedLevelPager: View {
     private var pageHapticTrigger = 0
 
     init(
-        level: PagedCommentLevel,
+        parentKey: String,
+        siblings: [Comment],
+        depth: Int,
         post: Post?,
         horizontalPadding: CGFloat,
-        onSelect: @escaping (Int) -> Void,
+        selection: Binding<[String: Int]>,
         onReply: ((Comment) -> Void)?,
         onEdit: ((Comment) -> Void)?,
         onDelete: ((Comment) -> Void)?,
         onError: ((Error) -> Void)?
     ) {
-        self.level = level
+        self.parentKey = parentKey
+        self.siblings = siblings
+        self.depth = depth
         self.post = post
         self.horizontalPadding = horizontalPadding
-        self.onSelect = onSelect
+        _selection = selection
         self.onReply = onReply
         self.onEdit = onEdit
         self.onDelete = onDelete
         self.onError = onError
-        _scrolledId = State(initialValue: level.current.id)
-        _scrollProgress = State(initialValue: CGFloat(level.selectedIndex))
+
+        let rawIndex = selection.wrappedValue[parentKey] ?? 0
+        let initialIndex = siblings.isEmpty ? 0 : min(max(rawIndex, 0), siblings.count - 1)
+        let initialId = siblings.indices.contains(initialIndex) ? siblings[initialIndex].id : nil
+        _scrolledId = State(initialValue: initialId)
+        _scrollProgress = State(initialValue: CGFloat(initialIndex))
     }
 
-    private var verticalPadding: CGFloat {
-        level.depth == 0 ? 14 : 12
+    private var selectedIndex: Int {
+        guard !siblings.isEmpty else { return 0 }
+        let raw = selection[parentKey] ?? 0
+        return min(max(raw, 0), siblings.count - 1)
+    }
+
+    private var selectedCommentId: Comment.ID? {
+        siblings.indices.contains(selectedIndex) ? siblings[selectedIndex].id : nil
     }
 
     private var interpolatedHeight: CGFloat? {
         PagedCommentChain.interpolatedHeight(
-            siblingIds: level.siblings.map(\.id),
-            selectedIndex: level.selectedIndex,
+            siblingIds: siblings.map(\.id),
+            selectedIndex: selectedIndex,
             progress: scrollProgress,
             heights: siblingHeights
         )
     }
 
     var body: some View {
-        if level.siblings.count <= 1 {
-            CommentView(
-                level.current,
+        if siblings.count <= 1, let only = siblings.first {
+            PagedCommentNode(
+                comment: only,
+                depth: depth,
+                siblingPosition: nil,
                 post: post,
-                onReply: onReply.map { reply in { reply(level.current) } },
-                onEdit: onEdit.map { edit in { edit(level.current) } },
-                onDelete: onDelete.map { delete in { delete(level.current) } },
+                horizontalPadding: horizontalPadding,
+                selection: $selection,
+                onReply: onReply,
+                onEdit: onEdit,
+                onDelete: onDelete,
                 onError: onError
             )
-            .padding(.vertical, verticalPadding)
-            .padding(.horizontal, horizontalPadding)
-        } else {
+        } else if !siblings.isEmpty {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 0) {
-                    ForEach(Array(level.siblings.enumerated()), id: \.element.id) { index, sibling in
-                        CommentView(
-                            sibling,
+                    ForEach(Array(siblings.enumerated()), id: \.element.id) { index, sibling in
+                        PagedCommentNode(
+                            comment: sibling,
+                            depth: depth,
+                            siblingPosition: (index: index + 1, total: siblings.count),
                             post: post,
-                            siblingPosition: (index: index + 1, total: level.siblings.count),
-                            onReply: onReply.map { reply in { reply(sibling) } },
-                            onEdit: onEdit.map { edit in { edit(sibling) } },
-                            onDelete: onDelete.map { delete in { delete(sibling) } },
+                            horizontalPadding: horizontalPadding,
+                            selection: $selection,
+                            onReply: onReply,
+                            onEdit: onEdit,
+                            onDelete: onDelete,
                             onError: onError
                         )
-                        .padding(.vertical, verticalPadding)
-                        .padding(.horizontal, horizontalPadding)
                         .fixedSize(horizontal: false, vertical: true)
                         .onGeometryChange(for: CGFloat.self) { proxy in
                             proxy.size.height
@@ -224,7 +237,7 @@ private struct PagedLevelPager: View {
             .scrollPosition(id: $scrolledId)
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 let width = geometry.containerSize.width
-                guard width > 0 else { return CGFloat(level.selectedIndex) }
+                guard width > 0 else { return CGFloat(selectedIndex) }
                 return (geometry.contentOffset.x + geometry.contentInsets.leading) / width
             } action: { _, newProgress in
                 if abs(scrollProgress - newProgress) > 0.001 {
@@ -234,18 +247,16 @@ private struct PagedLevelPager: View {
             .frame(height: interpolatedHeight, alignment: .top)
             .onChange(of: scrolledId) { _, newId in
                 guard let newId,
-                      let newIndex = level.siblings.firstIndex(where: { $0.id == newId }),
-                      newIndex != level.selectedIndex
+                      let newIndex = siblings.firstIndex(where: { $0.id == newId }),
+                      newIndex != selectedIndex
                 else {
                     return
                 }
                 pageHapticTrigger += 1
-                withAnimation(.snappy(duration: 0.22)) {
-                    onSelect(newIndex)
-                }
+                selection[parentKey] = newIndex
             }
-            .onChange(of: level.current.id) { _, targetId in
-                if scrolledId != targetId {
+            .onChange(of: selectedCommentId) { _, targetId in
+                if let targetId, scrolledId != targetId {
                     withAnimation(.snappy(duration: 0.24)) {
                         scrolledId = targetId
                     }
@@ -257,15 +268,69 @@ private struct PagedLevelPager: View {
                 case .decrement: -1
                 @unknown default: 0
                 }
-                let target = level.selectedIndex + delta
-                guard level.siblings.indices.contains(target) else { return }
+                let target = selectedIndex + delta
+                guard siblings.indices.contains(target) else { return }
                 pageHapticTrigger += 1
                 withAnimation(.snappy(duration: 0.24)) {
-                    scrolledId = level.siblings[target].id
-                    onSelect(target)
+                    scrolledId = siblings[target].id
+                    selection[parentKey] = target
                 }
             }
             .sensoryFeedback(.selection, trigger: pageHapticTrigger)
         }
+    }
+}
+
+/// One comment paired with its recursive child pager underneath so swiping this comment's
+/// enclosing pager moves the comment and all of its currently active replies together.
+private struct PagedCommentNode: View {
+    let comment: Comment
+    let depth: Int
+    let siblingPosition: (index: Int, total: Int)?
+    let post: Post?
+    let horizontalPadding: CGFloat
+    @Binding var selection: [String: Int]
+    let onReply: ((Comment) -> Void)?
+    let onEdit: ((Comment) -> Void)?
+    let onDelete: ((Comment) -> Void)?
+    let onError: ((Error) -> Void)?
+
+    private var verticalPadding: CGFloat {
+        depth == 0 ? 14 : 12
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CommentView(
+                comment,
+                post: post,
+                siblingPosition: siblingPosition,
+                onReply: onReply.map { reply in { reply(comment) } },
+                onEdit: onEdit.map { edit in { edit(comment) } },
+                onDelete: onDelete.map { delete in { delete(comment) } },
+                onError: onError
+            )
+            .padding(.vertical, verticalPadding)
+            .padding(.horizontal, horizontalPadding)
+
+            if !comment.children.isEmpty {
+                Divider()
+                    .padding(.horizontal, horizontalPadding)
+
+                PagedCommentPager(
+                    parentKey: comment.id,
+                    siblings: comment.children,
+                    depth: depth + 1,
+                    post: post,
+                    horizontalPadding: horizontalPadding,
+                    selection: $selection,
+                    onReply: onReply,
+                    onEdit: onEdit,
+                    onDelete: onDelete,
+                    onError: onError
+                )
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

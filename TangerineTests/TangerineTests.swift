@@ -782,6 +782,52 @@ struct PagedCommentChainTests {
         #expect(PagedCommentChain.interpolatedHeight(siblingIds: ids, selectedIndex: 0, progress: 0.4, heights: ["a": 100]) == 100)
         #expect(PagedCommentChain.interpolatedHeight(siblingIds: ids, selectedIndex: 2, progress: 0.0, heights: ["c": 200]) == 200)
     }
+
+    @Test("Follows A/[B,C] and D/[E/[F,G]] recursive paging transitions")
+    func followsRecursivePagingExample() {
+        let tree: [Tangerine.Comment] = [
+            Tangerine.Comment(
+                id: "A",
+                text: "A",
+                indent: 0,
+                children: [
+                    Tangerine.Comment(id: "B", text: "B", indent: 1),
+                    Tangerine.Comment(id: "C", text: "C", indent: 1)
+                ]
+            ),
+            Tangerine.Comment(
+                id: "D",
+                text: "D",
+                indent: 0,
+                children: [
+                    Tangerine.Comment(
+                        id: "E",
+                        text: "E",
+                        indent: 1,
+                        children: [
+                            Tangerine.Comment(id: "F", text: "F", indent: 2),
+                            Tangerine.Comment(id: "G", text: "G", indent: 2)
+                        ]
+                    )
+                ]
+            )
+        ]
+
+        // Initially: A -> B
+        #expect(PagedCommentChain.resolve(roots: tree, selection: [:]).map(\.current.id) == ["A", "B"])
+        // Swipe next on B: A -> C
+        #expect(PagedCommentChain.resolve(roots: tree, selection: ["A": 1]).map(\.current.id) == ["A", "C"])
+        // Swipe next on A: D -> E -> F
+        #expect(
+            PagedCommentChain.resolve(roots: tree, selection: [PagedCommentChain.rootKey: 1, "A": 1]).map(\.current.id)
+                == ["D", "E", "F"]
+        )
+        // Swipe next on F: D -> E -> G
+        #expect(
+            PagedCommentChain.resolve(roots: tree, selection: [PagedCommentChain.rootKey: 1, "E": 1]).map(\.current.id)
+                == ["D", "E", "G"]
+        )
+    }
 }
 
 @Suite("Search & User Comments")
