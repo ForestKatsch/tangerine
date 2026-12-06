@@ -37,6 +37,13 @@ struct PostMenu: View {
                     systemImage: upvoted ? "arrowtriangle.up.fill" : "arrowtriangle.up"
                 )
             }
+            Button {
+                Task {
+                    try? await account.hide(postId: post.id, knownAuth: post.hideAuth)
+                }
+            } label: {
+                Label("action.hide", systemImage: "eye.slash")
+            }
             Divider()
         }
 

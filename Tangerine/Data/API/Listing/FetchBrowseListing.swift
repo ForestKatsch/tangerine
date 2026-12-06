@@ -93,6 +93,7 @@ extension Post {
 
         let voteInRow = Parse.voteState(in: element, itemId: id)
         let voteInFooter = Parse.voteState(in: footer, itemId: id)
+        let hideAuth = Parse.hideAuth(in: footer)
 
         return Post(
             id: id,
@@ -104,7 +105,8 @@ extension Post {
             commentCount: commentCount,
             kind: kind,
             upvoteAuth: voteInRow.auth ?? voteInFooter.auth,
-            isUpvoted: voteInRow.isUpvoted || voteInFooter.isUpvoted
+            isUpvoted: voteInRow.isUpvoted || voteInFooter.isUpvoted,
+            hideAuth: hideAuth
         )
     }
 

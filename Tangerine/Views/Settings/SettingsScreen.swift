@@ -72,8 +72,17 @@ struct CommentSettings: View {
     @Default(.commentPalette)
     var commentPalette
 
+    @Default(.commentDisplayMode)
+    var commentDisplayMode
+
     var body: some View {
         Section {
+            Picker("comment-mode.label", selection: $commentDisplayMode) {
+                ForEach(CommentDisplayMode.allCases) { mode in
+                    Label(mode.label, systemImage: mode.systemImage)
+                        .tag(mode)
+                }
+            }
             Picker("comment-palette.label", selection: $commentPalette) {
                 ForEach(CommentPalette.allCases) { palette in
                     Text(palette.label)
@@ -92,6 +101,9 @@ struct PreviewSettings: View {
     @Default(.linkPreviewMode)
     var linkPreviewMode
 
+    @Default(.openInReaderMode)
+    var openInReaderMode
+
     var body: some View {
         Section {
             Picker("link-preview-mode.label", selection: $linkPreviewMode) {
@@ -104,5 +116,12 @@ struct PreviewSettings: View {
                 .allowsHitTesting(false)
                 .padding(.vertical, .spacingSmall)
         }
+        #if os(iOS)
+        Section {
+            Toggle("safari.reader-mode.label", isOn: $openInReaderMode)
+        } footer: {
+            Text("safari.reader-mode.footer")
+        }
+        #endif
     }
 }

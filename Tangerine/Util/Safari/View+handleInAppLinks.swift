@@ -5,6 +5,7 @@
 //  Created by Forest Katsch on 7/7/25.
 //
 
+import Defaults
 import SwiftUI
 
 /// In-app Hacker News navigation targets pushed onto the detail `NavigationStack`.
@@ -60,7 +61,9 @@ extension EnvironmentValues {
         }
 
         func makeUIViewController(context: UIViewControllerRepresentableContext<Self>) -> SFSafariViewController {
-            let viewController = SFSafariViewController(url: url)
+            let configuration = SFSafariViewController.Configuration()
+            configuration.entersReaderIfAvailable = Defaults[.openInReaderMode]
+            let viewController = SFSafariViewController(url: url, configuration: configuration)
             viewController.delegate = context.coordinator
             return viewController
         }

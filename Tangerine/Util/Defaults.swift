@@ -41,7 +41,31 @@ enum CommentPalette: Int, Identifiable, Defaults.Serializable, CaseIterable, Sen
     }
 }
 
+/// How comments are displayed inside a post screen.
+enum CommentDisplayMode: Int, Identifiable, Defaults.Serializable, CaseIterable, Sendable {
+    case tree
+    case paged
+
+    var id: Self { self }
+
+    var label: LocalizedStringKey {
+        switch self {
+        case .tree: "comment-mode.tree.label"
+        case .paged: "comment-mode.paged.label"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .tree: "list.bullet.indent"
+        case .paged: "rectangle.portrait.on.rectangle.portrait"
+        }
+    }
+}
+
 extension Defaults.Keys {
     static let commentPalette = Key<CommentPalette>("commentPalette", default: .minimal)
+    static let commentDisplayMode = Key<CommentDisplayMode>("commentDisplayMode", default: .tree)
     static let linkPreviewMode = Key<LinkPreviewMode>("linkPreviewMode", default: .titleAndImage)
+    static let openInReaderMode = Key<Bool>("openInReaderMode", default: false)
 }

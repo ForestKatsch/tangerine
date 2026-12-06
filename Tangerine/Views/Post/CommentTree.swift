@@ -44,7 +44,11 @@ struct CommentTreeRows: View {
     var horizontalPadding: CGFloat = .spacingHorizontal
     var onToggleCollapse: ((Comment.ID) -> Void)?
     var onReply: ((Comment) -> Void)?
+    var onEdit: ((Comment) -> Void)?
+    var onDelete: ((Comment) -> Void)?
     var onError: ((Error) -> Void)?
+    var onRootAppear: ((Comment.ID) -> Void)?
+    var onRootDisappear: ((Comment.ID) -> Void)?
 
     private var indentStep: CGFloat {
         horizontalSizeClass == .compact ? 11 : 16
@@ -92,6 +96,12 @@ struct CommentTreeRows: View {
                     onReply: onReply.map { reply in
                         { reply(row.comment) }
                     },
+                    onEdit: onEdit.map { edit in
+                        { edit(row.comment) }
+                    },
+                    onDelete: onDelete.map { delete in
+                        { delete(row.comment) }
+                    },
                     onError: onError
                 )
                 .padding(.vertical, row.depth == 0 ? 14 : 10)
@@ -124,6 +134,17 @@ struct CommentTreeRows: View {
                     }
                 }
                 .padding(.horizontal, horizontalPadding)
+            }
+            .id(row.id)
+            .onAppear {
+                if row.depth == 0 {
+                    onRootAppear?(row.id)
+                }
+            }
+            .onDisappear {
+                if row.depth == 0 {
+                    onRootDisappear?(row.id)
+                }
             }
         }
     }

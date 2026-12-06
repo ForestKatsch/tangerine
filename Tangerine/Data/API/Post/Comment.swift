@@ -19,6 +19,8 @@ struct Comment: Identifiable, Hashable, Sendable {
     let children: [Comment]
     let upvoteAuth: String?
     let isUpvoted: Bool
+    let canEdit: Bool
+    let canDelete: Bool
 
     var text: String? {
         content?.plainText
@@ -34,7 +36,9 @@ struct Comment: Identifiable, Hashable, Sendable {
         indent: Int = 0,
         children: [Comment] = [],
         upvoteAuth: String? = nil,
-        isUpvoted: Bool = false
+        isUpvoted: Bool = false,
+        canEdit: Bool = false,
+        canDelete: Bool = false
     ) {
         self.id = id
         if let content, !content.isEmpty {
@@ -51,6 +55,8 @@ struct Comment: Identifiable, Hashable, Sendable {
         self.children = children
         self.upvoteAuth = upvoteAuth
         self.isUpvoted = isUpvoted
+        self.canEdit = canEdit
+        self.canDelete = canDelete
     }
 
     func hash(into hasher: inout Hasher) {
@@ -71,7 +77,9 @@ struct Comment: Identifiable, Hashable, Sendable {
             indent: indent,
             children: children,
             upvoteAuth: upvoteAuth,
-            isUpvoted: isUpvoted
+            isUpvoted: isUpvoted,
+            canEdit: canEdit,
+            canDelete: canDelete
         )
     }
 

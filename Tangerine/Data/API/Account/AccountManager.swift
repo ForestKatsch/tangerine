@@ -46,10 +46,11 @@ final class AccountManager {
     private(set) var username: String?
     private(set) var karma: Int?
 
-    /// Local optimistic overrides so upvotes and favorites feel instantaneous across views before
-    /// the next server refresh completes.
+    /// Local optimistic overrides so upvotes, favorites, and hides feel instantaneous across views
+    /// before the next server refresh completes.
     private var optimisticUpvotes: [String: Bool] = [:]
     private var optimisticFavorites: [String: Bool] = [:]
+    private(set) var hiddenPostIDs: Set<String> = []
 
     var isSignedIn: Bool {
         username != nil
@@ -136,6 +137,7 @@ final class AccountManager {
         karma = nil
         optimisticUpvotes.removeAll()
         optimisticFavorites.removeAll()
+        hiddenPostIDs.removeAll()
     }
 
     /// Refreshes the signed-in user's karma from their profile page.
@@ -274,6 +276,75 @@ final class AccountManager {
                 ("title", cleanTitle),
                 ("url", cleanURL),
                 ("text", cleanText)
+            ]
+        )
+        try Self.checkActionResponse(response)
+    }
+
+    /// Hides a post from the signed-in user's feeds.
+    func hide(postId: String, knownAuth: String?) async throws {
+        guard isSignedIn else { throw AccountError.notSignedIn }
+
+        hiddenPostIDs.insert(postId)
+        do {
+            let auth: String
+            if let knownAuth, !knownAuth.isEmpty {
+                auth = knownAuth
+            } else {
+                let page = try await API.fetchHTML(API.itemURL(id: postId))
+                guard let fresh = Parse.hideAuth(in: page) else {
+                    throw AccountError.missingAuthToken
+                }
+                auth = fresh
+            }
+            let response = try await API.fetchHTML(API.hideURL(id: postId, auth: auth))
+            try Self.checkActionResponse(response)
+        } catch {
+            hiddenPostIDs.remove(postId)
+            throw error
+        }
+    }
+
+    /// Fetches the raw editable text and `hmac` for one of the user's own recent comments.
+    func fetchEditableComment(id: String) async throws -> (text: String, hmac: String) {
+        guard isSignedIn else { throw AccountError.notSignedIn }
+        let page = try await API.fetchHTML(API.editURL(id: id))
+        guard let hmac = page.attr("value", of: #"form input[name="hmac"]"#),
+              let textarea = page.first(#"form textarea[name="text"]"#)
+        else {
+            throw AccountError.missingAuthToken
+        }
+        let text = (try? textarea.text()) ?? ""
+        return (text, hmac)
+    }
+
+    /// Saves an edited comment back to Hacker News.
+    func editComment(id: String, text: String, hmac: String) async throws {
+        guard isSignedIn else { throw AccountError.notSignedIn }
+        let response = try await API.postForm(
+            API.editPostURL,
+            fields: [
+                ("id", id),
+                ("hmac", hmac),
+                ("text", text)
+            ]
+        )
+        try Self.checkActionResponse(response)
+    }
+
+    /// Deletes one of the user's own recent comments.
+    func deleteComment(id: String) async throws {
+        guard isSignedIn else { throw AccountError.notSignedIn }
+        let confirmPage = try await API.fetchHTML(API.deleteConfirmURL(id: id))
+        guard let hmac = confirmPage.attr("value", of: #"form input[name="hmac"]"#) else {
+            throw AccountError.missingAuthToken
+        }
+        let response = try await API.postForm(
+            API.deletePostURL,
+            fields: [
+                ("id", id),
+                ("hmac", hmac),
+                ("d", "Yes")
             ]
         )
         try Self.checkActionResponse(response)

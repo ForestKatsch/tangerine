@@ -12,6 +12,7 @@ extension API.ListingType {
     var name: LocalizedStringKey {
         switch self {
         case .news: "listing.news"
+        case .best: "listing.best"
         case .new: "listing.new"
         case .ask: "listing.ask"
         case .show: "listing.show"
@@ -31,6 +32,7 @@ extension API.ListingType {
     var systemImage: String {
         switch self {
         case .news: "newspaper"
+        case .best: "star"
         case .new: "seal"
         case .ask: "questionmark.circle"
         case .show: "lightbulb"
@@ -61,8 +63,17 @@ struct ListingView: View {
     /// here would always say "collapsed".
     var selectsFirstPost: Bool
 
+    @Environment(\.openURL)
+    private var openURL
+
     @InfiniteFetch
     private var listing: InfiniteQueryHandle<FetchBrowseListing>
+
+    @State
+    private var swipeVoteHapticCount = 0
+
+    @State
+    private var lastSwipeVoteWasUp = false
 
     init(
         type: Binding<API.ListingType>,
@@ -92,7 +103,10 @@ struct ListingView: View {
 
     @ViewBuilder
     var content: some View {
-        let posts = listing.pages.flatMap(\.posts)
+        let account = AccountManager.shared
+        let posts = listing.pages
+            .flatMap(\.posts)
+            .filter { !account.hiddenPostIDs.contains($0.id) }
 
         if posts.isEmpty {
             CenteredScrollView {
@@ -111,6 +125,48 @@ struct ListingView: View {
                     ForEach(posts, id: \.id) { post in
                         PostRow(post: post)
                             .tag(post)
+                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                if account.isSignedIn, post.kind != .job {
+                                    let upvoted = account.isUpvoted(itemId: post.id, serverValue: post.isUpvoted)
+                                    Button {
+                                        let targetUp = !upvoted
+                                        lastSwipeVoteWasUp = targetUp
+                                        swipeVoteHapticCount += 1
+                                        Task {
+                                            try? await account.toggleUpvote(
+                                                itemId: post.id,
+                                                currentlyUpvoted: upvoted,
+                                                knownAuth: post.upvoteAuth
+                                            )
+                                        }
+                                    } label: {
+                                        Label(
+                                            upvoted ? "action.unvote" : "action.upvote",
+                                            systemImage: upvoted ? "arrowtriangle.up.fill" : "arrowtriangle.up"
+                                        )
+                                    }
+                                    .tint(.accent)
+                                }
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                if account.isSignedIn, post.kind != .job {
+                                    Button(role: .destructive) {
+                                        Task {
+                                            try? await account.hide(postId: post.id, knownAuth: post.hideAuth)
+                                        }
+                                    } label: {
+                                        Label("action.hide", systemImage: "eye.slash")
+                                    }
+                                }
+                                if let link = post.link {
+                                    Button {
+                                        openURL(link)
+                                    } label: {
+                                        Label("open.inBrowser", systemImage: "safari")
+                                    }
+                                    .tint(.blue)
+                                }
+                            }
                     }
                     if listing.hasNextPage || listing.error != nil {
                         InfiniteEnd(
@@ -122,6 +178,11 @@ struct ListingView: View {
                     }
                 }
             )
+            .sensoryFeedback(trigger: swipeVoteHapticCount) { _, _ in
+                lastSwipeVoteWasUp
+                    ? .impact(flexibility: .solid, intensity: 0.75)
+                    : .impact(flexibility: .soft, intensity: 0.45)
+            }
             .refreshable { await listing.refetch() }
             .onChange(of: posts.count, initial: true) {
                 if selectsFirstPost, selection == nil, let first = posts.first {

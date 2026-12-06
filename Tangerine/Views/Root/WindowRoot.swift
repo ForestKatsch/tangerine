@@ -47,10 +47,13 @@ enum Feed: String, CaseIterable, Identifiable, Sendable {
 enum AppTab: Hashable, RawRepresentable, Sendable {
     case feed(Feed)
     case account
+    case search
 
     init?(rawValue: String) {
         if rawValue == "account" {
             self = .account
+        } else if rawValue == "search" {
+            self = .search
         } else if let feed = Feed(rawValue: rawValue) {
             self = .feed(feed)
         } else {
@@ -62,6 +65,7 @@ enum AppTab: Hashable, RawRepresentable, Sendable {
         switch self {
         case .feed(let feed): feed.rawValue
         case .account: "account"
+        case .search: "search"
         }
     }
 }
@@ -81,6 +85,9 @@ struct WindowRoot: View {
 
     @State
     private var accountPath = NavigationPath()
+
+    @State
+    private var searchPath = NavigationPath()
 
     var body: some View {
         TabView(selection: $tab) {
@@ -103,6 +110,23 @@ struct WindowRoot: View {
                 }
                 .environment(\.navigateToHN, HNNavigationAction { destination in
                     accountPath.append(destination)
+                })
+                .handleInAppLinks()
+            }
+            Tab(value: AppTab.search, role: .search) {
+                NavigationStack(path: $searchPath) {
+                    SearchScreen()
+                        .navigationDestination(for: HNDestination.self) { destination in
+                            switch destination {
+                            case let .post(linkedPost):
+                                PostDetail(post: linkedPost)
+                            case let .user(userId):
+                                UserScreen(userId: userId)
+                            }
+                        }
+                }
+                .environment(\.navigateToHN, HNNavigationAction { destination in
+                    searchPath.append(destination)
                 })
                 .handleInAppLinks()
             }

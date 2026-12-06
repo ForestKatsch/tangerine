@@ -15,6 +15,8 @@ struct CommentView: View {
     var depthOverflow: Int
     var onToggleCollapse: (() -> Void)?
     var onReply: (() -> Void)?
+    var onEdit: (() -> Void)?
+    var onDelete: (() -> Void)?
     var onError: ((Error) -> Void)?
 
     @State
@@ -40,6 +42,8 @@ struct CommentView: View {
         depthOverflow: Int = 0,
         onToggleCollapse: (() -> Void)? = nil,
         onReply: (() -> Void)? = nil,
+        onEdit: (() -> Void)? = nil,
+        onDelete: (() -> Void)? = nil,
         onError: ((Error) -> Void)? = nil
     ) {
         self.comment = comment
@@ -49,6 +53,8 @@ struct CommentView: View {
         self.depthOverflow = depthOverflow
         self.onToggleCollapse = onToggleCollapse
         self.onReply = onReply
+        self.onEdit = onEdit
+        self.onDelete = onDelete
         self.onError = onError
     }
 
@@ -105,7 +111,18 @@ struct CommentView: View {
                     .background(.fill.tertiary, in: Capsule())
             }
 
-            Spacer(minLength: 4)
+            // Tapping the empty header space collapses/expands the thread quickly without
+            // interfering with author links, vote buttons, or text selection in the body.
+            Group {
+                if let onToggleCollapse {
+                    Color.clear
+                        .frame(minHeight: .icon)
+                        .contentShape(.rect)
+                        .onTapGesture(perform: onToggleCollapse)
+                } else {
+                    Spacer(minLength: 4)
+                }
+            }
 
             if account.isSignedIn, !isCollapsed {
                 Button {
@@ -146,6 +163,16 @@ struct CommentView: View {
                     if let onReply {
                         Button(action: onReply) {
                             Label("post.reply.action", systemImage: "arrowshape.turn.up.left")
+                        }
+                    }
+                    if comment.canEdit, let onEdit {
+                        Button(action: onEdit) {
+                            Label("post.comment.edit", systemImage: "pencil")
+                        }
+                    }
+                    if comment.canDelete, let onDelete {
+                        Button(role: .destructive, action: onDelete) {
+                            Label("post.comment.delete", systemImage: "trash")
                         }
                     }
                     Divider()

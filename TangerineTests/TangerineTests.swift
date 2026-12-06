@@ -706,3 +706,149 @@ struct AccountTests {
         #expect(comment.isUpvoted == false)
     }
 }
+
+@Suite("Paged Comment Chain")
+struct PagedCommentChainTests {
+    private let sampleTree: [Tangerine.Comment] = [
+        Tangerine.Comment(
+            id: "r1",
+            text: "root 1",
+            indent: 0,
+            children: [
+                Tangerine.Comment(
+                    id: "r1-c1",
+                    text: "r1 child 1",
+                    indent: 1,
+                    children: [
+                        Tangerine.Comment(id: "r1-c1-g1", text: "grandchild 1", indent: 2),
+                        Tangerine.Comment(id: "r1-c1-g2", text: "grandchild 2", indent: 2)
+                    ]
+                ),
+                Tangerine.Comment(id: "r1-c2", text: "r1 child 2", indent: 1)
+            ]
+        ),
+        Tangerine.Comment(
+            id: "r2",
+            text: "root 2",
+            indent: 0,
+            children: [
+                Tangerine.Comment(id: "r2-c1", text: "r2 child 1", indent: 1)
+            ]
+        )
+    ]
+
+    @Test("Defaults to first top-level comment and its first child recursively")
+    func defaultsToFirstChain() {
+        let levels = PagedCommentChain.resolve(roots: sampleTree, selection: [:])
+
+        #expect(levels.map(\.current.id) == ["r1", "r1-c1", "r1-c1-g1"])
+        #expect(levels.map(\.depth) == [0, 1, 2])
+        #expect(levels.map(\.siblings.count) == [2, 2, 2])
+    }
+
+    @Test("Switching a sibling updates descendant levels recursively and preserves per-parent memory")
+    func switchesSiblingsRecursively() {
+        let switchedRoot = PagedCommentChain.resolve(
+            roots: sampleTree,
+            selection: [PagedCommentChain.rootKey: 1]
+        )
+        #expect(switchedRoot.map(\.current.id) == ["r2", "r2-c1"])
+
+        let switchedChild = PagedCommentChain.resolve(
+            roots: sampleTree,
+            selection: [PagedCommentChain.rootKey: 0, "r1": 1]
+        )
+        #expect(switchedChild.map(\.current.id) == ["r1", "r1-c2"])
+
+        let switchedGrandchild = PagedCommentChain.resolve(
+            roots: sampleTree,
+            selection: [PagedCommentChain.rootKey: 0, "r1": 0, "r1-c1": 1]
+        )
+        #expect(switchedGrandchild.map(\.current.id) == ["r1", "r1-c1", "r1-c1-g2"])
+    }
+}
+
+@Suite("Search & User Comments")
+struct SearchAndUserCommentsTests {
+    @Test("Decodes Algolia story and comment hits")
+    func decodesAlgoliaResponse() throws {
+        let json = """
+        {
+          "hits": [
+            {
+              "objectID": "123",
+              "title": "Swift 6 Released",
+              "url": "https://swift.org",
+              "author": "alice",
+              "points": 500,
+              "num_comments": 120,
+              "created_at_i": 1700000000,
+              "_tags": ["story"]
+            },
+            {
+              "objectID": "456",
+              "author": "bob",
+              "comment_text": "Great release!<p>Love <i>Swift Testing</i>.",
+              "story_id": 123,
+              "story_title": "Swift 6 Released",
+              "created_at_i": 1700000100,
+              "_tags": ["comment"]
+            }
+          ],
+          "page": 0,
+          "nbPages": 5
+        }
+        """
+
+        let page = try SearchAPI.decode(Data(json.utf8))
+
+        #expect(page.hasMore == true)
+        #expect(page.hits.count == 2)
+        #expect(page.hits[0].isComment == false)
+        #expect(page.hits[0].asPost.title == "Swift 6 Released")
+        #expect(page.hits[0].asPost.score == 500)
+        #expect(page.hits[1].isComment == true)
+        #expect(page.hits[1].storyTitle == "Swift 6 Released")
+        #expect(page.hits[1].commentSnippet == "Great release!\n\nLove Swift Testing.")
+    }
+
+    @Test("Parses a user's own comments from threads?id=... and filters out replies from others")
+    func parsesUserThreadsPage() throws {
+        let html = """
+        <html><body><center><table id="hnmain"><tr id="bigbox"><td>
+          <tr class="athing comtr" id="501"><td><table><tr>
+            <td class="ind" indent="0"></td>
+            <td class="default">
+              <span class="comhead">
+                <a href="user?id=tosh">tosh</a>
+                <span class="age" title="2026-12-03T18:42:54"><a href="item?id=501">2 days ago</a></span>
+                <span class="navs"> | <a href="item?id=500">parent</a><span class="onstory"> | on: <a href="item?id=499">Cool Story</a></span></span>
+              </span>
+              <div class="comment"><div class="commtext c00">My comment text</div></div>
+            </td>
+          </tr></table></td></tr>
+          <tr class="athing comtr" id="502"><td><table><tr>
+            <td class="ind" indent="1"></td>
+            <td class="default">
+              <span class="comhead">
+                <a href="user?id=someone_else">someone_else</a>
+                <span class="age" title="2026-12-03T19:00:00"><a href="item?id=502">2 days ago</a></span>
+              </span>
+              <div class="comment"><div class="commtext c00">A reply from someone else</div></div>
+            </td>
+          </tr></table></td></tr>
+        </td></tr></table></center></body></html>
+        """
+
+        let comments = try UserComment.parse(fromThreadsPage: SwiftSoup.parse(html), userId: "tosh")
+
+        #expect(comments.count == 1)
+        let first = try #require(comments.first)
+        #expect(first.id == "501")
+        #expect(first.authorId == "tosh")
+        #expect(first.storyId == "499")
+        #expect(first.storyTitle == "Cool Story")
+        #expect(first.parentId == "500")
+        #expect(first.content?.plainText == "My comment text")
+    }
+}

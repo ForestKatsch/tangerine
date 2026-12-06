@@ -154,6 +154,11 @@ enum Parse {
         element.attr("value", of: #"form[action="comment"] input[name="hmac"]"#)
     }
 
+    /// Extracts the `auth` token from a `hide?id=...&auth=...` link when signed in.
+    static func hideAuth(in element: Element) -> String? {
+        queryParam("auth", from: element.first(#"a[href^="hide?"]"#))
+    }
+
     private static func queryParam(_ name: String, from link: Element?) -> String? {
         guard let href = try? link?.attr("href"),
               let url = URL(string: href, relativeTo: API.baseURL),

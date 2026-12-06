@@ -16,6 +16,7 @@ enum API {
     /// `String`-backed so a selected listing can round-trip through `@SceneStorage`.
     enum ListingType: String, Hashable, Identifiable, CaseIterable, Sendable {
         case news
+        case best
         case new
         case ask
         case show
@@ -29,6 +30,25 @@ enum API {
     static let commentPostURL = URL(string: "https://news.ycombinator.com/comment")!
     static let submitURL = URL(string: "https://news.ycombinator.com/submit")!
     static let submitPostURL = URL(string: "https://news.ycombinator.com/r")!
+    static let editPostURL = URL(string: "https://news.ycombinator.com/xedit")!
+    static let deletePostURL = URL(string: "https://news.ycombinator.com/xdelete")!
+
+    static func editURL(id: String) -> URL {
+        URL(string: "https://news.ycombinator.com/edit?id=\(id)")!
+    }
+
+    static func deleteConfirmURL(id: String) -> URL {
+        URL(string: "https://news.ycombinator.com/delete-confirm?id=\(id)")!
+    }
+
+    static func hideURL(id: String, auth: String) -> URL {
+        var components = URLComponents(string: "https://news.ycombinator.com/hide")!
+        components.queryItems = [
+            URLQueryItem(name: "id", value: id),
+            URLQueryItem(name: "auth", value: auth)
+        ]
+        return components.url!
+    }
 
     static func itemURL(id: String) -> URL {
         URL(string: "https://news.ycombinator.com/item?id=\(id)")!

@@ -11,6 +11,7 @@ import SwiftUI
 
 enum AccountActivityFeed: String, Hashable, Identifiable, Sendable {
     case submissions
+    case comments
     case favorites
     case upvoted
 
@@ -19,6 +20,7 @@ enum AccountActivityFeed: String, Hashable, Identifiable, Sendable {
     var label: LocalizedStringKey {
         switch self {
         case .submissions: "user.submissions"
+        case .comments: "user.comments"
         case .favorites: "account.favorites"
         case .upvoted: "account.upvoted"
         }
@@ -27,6 +29,7 @@ enum AccountActivityFeed: String, Hashable, Identifiable, Sendable {
     var systemImage: String {
         switch self {
         case .submissions: "doc.text"
+        case .comments: "text.bubble"
         case .favorites: "star"
         case .upvoted: "arrowtriangle.up"
         }
@@ -35,6 +38,7 @@ enum AccountActivityFeed: String, Hashable, Identifiable, Sendable {
     var emptyMessage: LocalizedStringKey {
         switch self {
         case .submissions: "user.submissions.none"
+        case .comments: "user.comments.none"
         case .favorites: "account.favorites.none"
         case .upvoted: "account.upvoted.none"
         }
@@ -195,7 +199,7 @@ struct AccountScreen: View {
                 Label("submit.new-post", systemImage: "square.and.pencil")
             }
 
-            ForEach([AccountActivityFeed.submissions, .favorites, .upvoted]) { feed in
+            ForEach([AccountActivityFeed.submissions, .comments, .favorites, .upvoted]) { feed in
                 NavigationLink(value: feed) {
                     Label(feed.label, systemImage: feed.systemImage)
                 }
@@ -233,6 +237,8 @@ private struct AccountPostListScreen: View {
                 emptyImage: feed.systemImage,
                 query: FetchUserSubmissions(userId: userId)
             )
+        case .comments:
+            AccountCommentsListView(userId: userId)
         case .favorites:
             AccountFeedListView(
                 title: feed.label,
@@ -291,6 +297,44 @@ private struct AccountFeedListView<Q: Query>: View where Q.Value == [Post] {
             }
         }
         .navigationTitle(title)
+        .refreshable {
+            await fetch.projectedValue.refetch()
+        }
+    }
+}
+
+private struct AccountCommentsListView: View {
+    private var fetch: Fetch<FetchUserComments>
+
+    init(userId: String) {
+        self.fetch = Fetch(FetchUserComments(userId: userId))
+    }
+
+    var body: some View {
+        let state = fetch.wrappedValue
+
+        Group {
+            if let comments = state.value {
+                if comments.isEmpty {
+                    ContentUnavailableView("user.comments.none", systemImage: "text.bubble")
+                } else {
+                    List(comments) { comment in
+                        UserCommentRow(comment: comment)
+                    }
+                    #if os(iOS)
+                    .listStyle(.plain)
+                    #endif
+                }
+            } else if let error = state.error {
+                ErrorView(error) {
+                    fetch.projectedValue.refetch()
+                }
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .navigationTitle("user.comments")
         .refreshable {
             await fetch.projectedValue.refetch()
         }

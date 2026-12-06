@@ -32,11 +32,15 @@ extension Post {
         // Rows are direct children of the table's implied `tbody`, which the HTML parser only
         // synthesizes once there's at least one row — hence matching the table, not its `tbody`,
         // above. No rows is a legitimately empty result, not a failure.
+        let itemURL = API.itemURL(id: postId)
         let rows = try commentContainer.select("> tbody > tr.athing")
         let comments = tree(from: rows.compactMap(parse(commentRow:)))
+        let nextCommentsURL = (commentContainer.attr("href", of: "a.morelink") ?? main.attr("href", of: "a.morelink"))
+            .flatMap { URL(string: $0, relativeTo: itemURL)?.absoluteURL }
 
         let vote = Parse.voteState(in: postContainer, itemId: postId)
         let favorite = Parse.favoriteState(in: postContainer)
+        let hideAuth = Parse.hideAuth(in: postContainer)
         let replyHmac = Parse.replyHmac(in: postContainer)
 
         // Comment permalink pages (`item?id=<commentId>`) have no `.titleline`; instead they put
@@ -62,6 +66,7 @@ extension Post {
                 postedDate: comhead.attr("title", of: ".age").flatMap(Parse.date(fromSubline:)),
                 kind: .comment,
                 comments: comments,
+                nextCommentsURL: nextCommentsURL,
                 parentId: parentId,
                 storyId: storyId,
                 storyTitle: storyTitle,
@@ -69,11 +74,11 @@ extension Post {
                 isUpvoted: vote.isUpvoted,
                 favoriteAuth: favorite.auth,
                 isFavorited: favorite.isFavorited,
+                hideAuth: hideAuth,
                 replyHmac: replyHmac
             )
         }
 
-        let itemURL = API.itemURL(id: postId)
         let titleLink = postContainer.first(".titleline > a")
         let title = (try? titleLink?.text()).flatMap { $0.isEmpty ? nil : $0 }
         var link = (try? titleLink?.attr("href")).flatMap { URL(string: $0, relativeTo: itemURL)?.absoluteURL }
@@ -102,13 +107,30 @@ extension Post {
             commentCount: commentCount,
             kind: kind,
             comments: comments,
+            nextCommentsURL: nextCommentsURL,
             pollOptions: pollOptions,
             upvoteAuth: vote.auth,
             isUpvoted: vote.isUpvoted,
             favoriteAuth: favorite.auth,
             isFavorited: favorite.isFavorited,
+            hideAuth: hideAuth,
             replyHmac: replyHmac
         )
+    }
+
+    /// Fetches an additional page of comments (from `post.nextCommentsURL`).
+    static func fetchCommentsPage(_ url: URL) async throws -> (comments: [Comment], nextURL: URL?) {
+        let document = try await API.fetchHTML(url)
+        guard let main = document.first("#hnmain"),
+              let commentContainer = main.first("table.comment-tree")
+        else {
+            throw TangerineError.generic(.cannotParseHtml, context: ".comment-tree")
+        }
+        let rows = try commentContainer.select("> tbody > tr.athing")
+        let comments = tree(from: rows.compactMap(parse(commentRow:)))
+        let nextURL = (commentContainer.attr("href", of: "a.morelink") ?? main.attr("href", of: "a.morelink"))
+            .flatMap { URL(string: $0, relativeTo: url)?.absoluteURL }
+        return (comments, nextURL)
     }
 
     private static func parsePollOptions(in postContainer: Element) -> [PollOption] {
@@ -123,8 +145,17 @@ extension Post {
             else {
                 return nil
             }
-            let score = (try? row.nextElementSibling())?.text(of: ".score").flatMap(Parse.int)
-            return PollOption(id: optionId, text: text, score: score)
+            let nextRow = try? row.nextElementSibling()
+            let score = nextRow?.text(of: ".score").flatMap(Parse.int)
+            let voteInRow = Parse.voteState(in: row, itemId: optionId)
+            let voteInNext: (auth: String?, isUpvoted: Bool) = nextRow.map { Parse.voteState(in: $0, itemId: optionId) } ?? (nil, false)
+            return PollOption(
+                id: optionId,
+                text: text,
+                score: score,
+                upvoteAuth: voteInRow.auth ?? voteInNext.auth,
+                isUpvoted: voteInRow.isUpvoted || voteInNext.isUpvoted
+            )
         }
     }
 
@@ -162,6 +193,8 @@ extension Post {
         let body = commtext ?? row.first("div.comment")
         let commentId = row.id()
         let vote = Parse.voteState(in: row, itemId: commentId)
+        let canEdit = header?.first(#"a[href^="edit?"]"#) != nil
+        let canDelete = header?.first(#"a[href^="delete-confirm?"]"#) != nil
 
         return Comment(
             id: commentId,
@@ -171,7 +204,9 @@ extension Post {
             postedDate: header?.attr("title", of: ".age").flatMap(Parse.date(fromSubline:)),
             indent: indent,
             upvoteAuth: vote.auth,
-            isUpvoted: vote.isUpvoted
+            isUpvoted: vote.isUpvoted,
+            canEdit: canEdit,
+            canDelete: canDelete
         )
     }
 

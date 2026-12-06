@@ -136,6 +136,100 @@ struct FetchUserFavorites: Query {
     }
 }
 
+struct UserComment: Identifiable, Hashable, Sendable {
+    let id: String
+    let authorId: String?
+    let postedDate: Date?
+    let content: HNText?
+    let storyId: String?
+    let storyTitle: String?
+    let parentId: String?
+    let upvoteAuth: String?
+    let isUpvoted: Bool
+
+    var asPost: Post {
+        Post(
+            id: id,
+            content: content,
+            authorId: authorId,
+            postedDate: postedDate,
+            kind: .comment,
+            parentId: parentId,
+            storyId: storyId,
+            storyTitle: storyTitle,
+            upvoteAuth: upvoteAuth,
+            isUpvoted: isUpvoted
+        )
+    }
+
+    /// Parses a user's comment history from `https://news.ycombinator.com/threads?id=<userId>`.
+    /// HN's threads page includes replies to the user's comments at indent > 0, so we filter to
+    /// the user's own entries (matching `authorId` case-insensitively, or indent 0 as fallback).
+    static func parse(fromThreadsPage document: Document, userId: String) throws -> [UserComment] {
+        guard let main = document.first("#hnmain") else {
+            throw TangerineError.generic(.cannotParseHtml, context: "#hnmain")
+        }
+
+        let rows = try main.select("tr.athing.comtr")
+        let targetUser = userId.lowercased()
+
+        return rows.compactMap { row -> UserComment? in
+            let header = row.first("span.comhead")
+            let author = header?.hnUser()
+            let indent = row.attr("indent", of: "td.ind[indent]").flatMap(Int.init) ?? 0
+            if let author, author.lowercased() != targetUser {
+                return nil
+            }
+            if author == nil, indent > 0 {
+                return nil
+            }
+
+            let commentId = row.id()
+            guard !commentId.isEmpty else { return nil }
+
+            let commtext = row.first("div.comment > .commtext") ?? row.first("div.comment .commtext")
+            let body = commtext ?? row.first("div.comment")
+            let vote = Parse.voteState(in: row, itemId: commentId)
+
+            let storyLink = header?.first("span.onstory a")
+            let storyId = extractItemID(from: storyLink)
+            let storyTitle = (try? storyLink?.text()).flatMap { $0.isEmpty ? nil : $0 }
+            let parentId = extractItemID(from: header?.first(#"span.navs a:containsOwn(parent)"#))
+
+            return UserComment(
+                id: commentId,
+                authorId: author,
+                postedDate: header?.attr("title", of: ".age").flatMap(Parse.date(fromSubline:)),
+                content: body.map(Parse.hnRichText),
+                storyId: storyId,
+                storyTitle: storyTitle,
+                parentId: parentId,
+                upvoteAuth: vote.auth,
+                isUpvoted: vote.isUpvoted
+            )
+        }
+    }
+
+    private static func extractItemID(from link: Element?) -> String? {
+        guard let href = try? link?.attr("href"),
+              let url = URL(string: href, relativeTo: API.baseURL),
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: true)
+        else {
+            return nil
+        }
+        return components.queryItems?.first(where: { $0.name == "id" })?.value
+    }
+}
+
+struct FetchUserComments: Query {
+    let userId: String
+
+    func fetch() async throws -> [UserComment] {
+        let url = API.userCommentsURL(id: userId)
+        return try await UserComment.parse(fromThreadsPage: API.fetchHTML(url), userId: userId)
+    }
+}
+
 struct FetchUserUpvoted: Query {
     let userId: String
 
