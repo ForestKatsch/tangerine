@@ -15,6 +15,10 @@ import SwiftUI
 struct CommentTreeRow: Identifiable, Hashable, Sendable {
     let comment: Comment
     let depth: Int
+    /// Nesting depth of the immediately preceding visible row (0 if none).
+    let previousDepth: Int
+    /// Nesting depth of the immediately following visible row (0 if none).
+    let nextDepth: Int
     let isCollapsed: Bool
     let hiddenDescendantCount: Int
     let isFirstRoot: Bool
@@ -27,6 +31,7 @@ struct CommentTreeRow: Identifiable, Hashable, Sendable {
 struct CommentTreeRows: View {
     private static let colorfulPalette: [Color] = [.red, .orange, .yellow, .green, .teal, .blue, .purple]
     private static let indentBarWidth: CGFloat = 2
+    private static let barEndInset: CGFloat = 10
 
     @Default(.commentPalette)
     private var commentPalette
@@ -69,6 +74,8 @@ struct CommentTreeRows: View {
                 }
 
                 let visualDepth = min(row.depth, maxVisualDepth)
+                let prevVisualDepth = min(row.previousDepth, maxVisualDepth)
+                let nextVisualDepth = min(row.nextDepth, maxVisualDepth)
                 let depthOverflow = max(0, row.depth - maxVisualDepth)
 
                 CommentView(
@@ -85,14 +92,28 @@ struct CommentTreeRows: View {
                 .padding(.leading, CGFloat(visualDepth) * indentStep)
                 .overlay(alignment: .leading) {
                     if visualDepth > 0 {
-                        HStack(spacing: indentStep - Self.indentBarWidth) {
+                        HStack(alignment: .top, spacing: indentStep - Self.indentBarWidth) {
                             ForEach(0 ..< visualDepth, id: \.self) { level in
-                                RoundedRectangle(cornerRadius: Self.indentBarWidth / 2)
-                                    .fill(barColor(for: level))
-                                    .frame(width: Self.indentBarWidth)
+                                // A bar that continues from the previous row or into the next row
+                                // runs flush to that edge with square corners so adjacent rows
+                                // form one unbroken vertical guide line.
+                                let continuesFromAbove = level < prevVisualDepth
+                                let continuesBelow = level < nextVisualDepth
+                                let topRadius = continuesFromAbove ? 0 : Self.indentBarWidth / 2
+                                let bottomRadius = continuesBelow ? 0 : Self.indentBarWidth / 2
+
+                                UnevenRoundedRectangle(
+                                    topLeadingRadius: topRadius,
+                                    bottomLeadingRadius: bottomRadius,
+                                    bottomTrailingRadius: bottomRadius,
+                                    topTrailingRadius: topRadius
+                                )
+                                .fill(barColor(for: level))
+                                .frame(width: Self.indentBarWidth)
+                                .padding(.top, continuesFromAbove ? 0 : Self.barEndInset)
+                                .padding(.bottom, continuesBelow ? 0 : Self.barEndInset)
                             }
                         }
-                        .padding(.vertical, 2)
                         .allowsHitTesting(false)
                     }
                 }
@@ -126,23 +147,16 @@ struct CommentTree: View {
     }
 
     /// Flattens nested comments in pre-order, omitting descendants of any collapsed comment while
-    /// recording how many replies were hidden under it.
+    /// recording how many replies were hidden under it and each row's neighbor depths so vertical
+    /// indent bars connect seamlessly across consecutive rows.
     nonisolated static func flatten(_ comments: [Comment], collapsed: Set<Comment.ID> = []) -> [CommentTreeRow] {
-        var result: [CommentTreeRow] = []
+        var flat: [(comment: Comment, depth: Int, isCollapsed: Bool, hidden: Int, isFirstRoot: Bool)] = []
 
         func append(_ list: [Comment], depth: Int) {
             for (index, comment) in list.enumerated() {
                 let isCollapsed = collapsed.contains(comment.id)
                 let hidden = isCollapsed ? descendantCount(of: comment) : 0
-                result.append(
-                    CommentTreeRow(
-                        comment: comment,
-                        depth: depth,
-                        isCollapsed: isCollapsed,
-                        hiddenDescendantCount: hidden,
-                        isFirstRoot: depth == 0 && index == 0
-                    )
-                )
+                flat.append((comment, depth, isCollapsed, hidden, depth == 0 && index == 0))
                 if !isCollapsed, !comment.children.isEmpty {
                     append(comment.children, depth: depth + 1)
                 }
@@ -150,7 +164,21 @@ struct CommentTree: View {
         }
 
         append(comments, depth: 0)
-        return result
+
+        return flat.indices.map { i in
+            let item = flat[i]
+            let prevDepth = i > 0 ? flat[i - 1].depth : 0
+            let nextDepth = i + 1 < flat.count ? flat[i + 1].depth : 0
+            return CommentTreeRow(
+                comment: item.comment,
+                depth: item.depth,
+                previousDepth: prevDepth,
+                nextDepth: nextDepth,
+                isCollapsed: item.isCollapsed,
+                hiddenDescendantCount: item.hidden,
+                isFirstRoot: item.isFirstRoot
+            )
+        }
     }
 
     private nonisolated static func descendantCount(of comment: Comment) -> Int {

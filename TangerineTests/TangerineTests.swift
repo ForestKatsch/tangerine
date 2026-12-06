@@ -471,6 +471,8 @@ struct CommentTreeFlattenTests {
 
         #expect(rows.map(\.id) == ["1", "1.1", "1.1.1", "1.2", "2"])
         #expect(rows.map(\.depth) == [0, 1, 2, 1, 0])
+        #expect(rows.map(\.previousDepth) == [0, 0, 1, 2, 1])
+        #expect(rows.map(\.nextDepth) == [1, 2, 1, 0, 0])
         #expect(rows.first?.isFirstRoot == true)
         #expect(rows.last?.isFirstRoot == false)
     }
