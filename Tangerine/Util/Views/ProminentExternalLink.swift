@@ -67,11 +67,12 @@ struct ProminentExternalLink: View {
         let document = try? await API.fetchHTML(url, cachePolicy: .returnCacheDataElseLoad)
         let metadata = document.flatMap(Self.metadata(from:))
 
-        withAnimation {
-            state = .done
-            self.metadata = metadata
-        }
+        state = .done
+        self.metadata = metadata
 
+        if Self.cache.count > 200 {
+            Self.cache.removeAll(keepingCapacity: true)
+        }
         Self.cache[url] = .some(metadata)
     }
 
@@ -152,17 +153,18 @@ struct ProminentExternalLink: View {
         if showAsLandscape {
             HStack(alignment: .center, spacing: 0) {
                 image
-                    .frame(maxWidth: 320)
+                    .frame(maxWidth: 280)
                 text
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .fixedSize(horizontal: false, vertical: true)
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 image
                 text
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -193,16 +195,15 @@ struct ProminentExternalLink: View {
 
     var body: some View {
         PlainExternalLink(url) {
+            let shape = RoundedRectangle(cornerRadius: .radius, style: .continuous)
             contents
-                .clipShape(RoundedRectangle(cornerRadius: .radius))
+                .clipShape(shape)
                 .background {
-                    RoundedRectangle(cornerRadius: .radius)
-                        .fill(.background)
+                    shape.fill(.background.secondary)
                 }
             #if os(iOS) || os(macOS)
                 .overlay {
-                    RoundedRectangle(cornerRadius: .radius)
-                        .stroke(.fill)
+                    shape.strokeBorder(.separator, lineWidth: 0.5)
                 }
             #endif
         }

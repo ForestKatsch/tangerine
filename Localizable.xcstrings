@@ -468,12 +468,32 @@
         }
       }
     },
+    "post.comment.collapse" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collapse thread"
+          }
+        }
+      }
+    },
     "post.comment.deleted" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "[deleted]"
+          }
+        }
+      }
+    },
+    "post.comment.expand" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expand thread"
           }
         }
       }

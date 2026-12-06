@@ -7,12 +7,6 @@
 
 import SwiftUI
 
-#if os(visionOS) || os(macOS)
-    private let nativeTitle = true
-#else
-    private let nativeTitle = false
-#endif
-
 struct PostScreen: View {
     var post: Post
     var isLoading: Bool
@@ -20,47 +14,20 @@ struct PostScreen: View {
     /// Why the post failed to load, if it did. Without this a failed fetch is indistinguishable
     /// from a post that genuinely has no comments — both arrive here as an empty `comments`.
     var error: Error?
+    var onRetry: (() -> Void)?
 
-    init(_ post: Post, isLoading: Bool = false, error: Error? = nil) {
+    @State
+    private var collapsedIds: Set<Comment.ID> = []
+
+    init(_ post: Post, isLoading: Bool = false, error: Error? = nil, onRetry: (() -> Void)? = nil) {
         self.post = post
         self.isLoading = isLoading
         self.error = error
+        self.onRetry = onRetry
     }
 
-    var title: LocalizedStringKey {
-        if let title = post.title {
-            return "\(title)"
-        }
-
-        if let commentCount = post.commentCount {
-            return "\(commentCount) comments"
-        }
-
-        return "\(post.id)"
-    }
-
-    @ViewBuilder
-    var titleView: some View {
-        if let title = post.title {
-            Text(title)
-                .font(.headline)
-                .multilineTextAlignment(.leading)
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    @ViewBuilder
-    var content: some View {
-        if let url = post.link {
-            ProminentExternalLink(url)
-        }
-        if let content = post.content {
-            HNTextView(content)
-        } else if post.likelyToContainText && isLoading {
-            HNTextView("Hi! This is just a few phony lines to make it appear as if we're currently loading some text. Don't worry though, it's a placeholder!\n\nAnd another paragraph to make it look longer :) and a link to https://google.com/ to see if that shows up in the placeholder.")
-                .redacted(reason: .placeholder)
-        }
+    private var visibleRows: [CommentTreeRow] {
+        CommentTree.flatten(post.comments, collapsed: collapsedIds)
     }
 
     @ViewBuilder
@@ -83,6 +50,29 @@ struct PostScreen: View {
                     .controlSize(.small)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    var titleView: some View {
+        if let title = post.title {
+            Text(title)
+                .font(.title3.weight(.semibold))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    var content: some View {
+        if let url = post.link {
+            ProminentExternalLink(url)
+        }
+        if let content = post.content {
+            HNTextView(content)
+        } else if post.likelyToContainText && isLoading {
+            HNTextView("Hi! This is just a few phony lines to make it appear as if we're currently loading some text. Don't worry though, it's a placeholder!\n\nAnd another paragraph to make it look longer :) and a link to https://google.com/ to see if that shows up in the placeholder.")
+                .redacted(reason: .placeholder)
         }
     }
 
@@ -111,9 +101,12 @@ struct PostScreen: View {
         HStack(spacing: .spacingMedium) {
             if post.kind == .job {
                 Label(Post.Kind.job.name, systemImage: Post.Kind.job.systemImage)
+                    .foregroundStyle(.secondary)
             } else {
                 HStack(spacing: .spacingMedium) {
-                    PostScoreView(post: post)
+                    if post.score != nil {
+                        PostScoreView(post: post)
+                    }
                     author
                 }
             }
@@ -125,16 +118,11 @@ struct PostScreen: View {
     }
 
     var header: some View {
-        VStack(alignment: .leading, spacing: .spacingLarge) {
+        VStack(alignment: .leading, spacing: .spacingMedium + 4) {
             commentContext
-            if !nativeTitle {
-                titleView
-            }
+            titleView
             content
             byline
-            #if os(visionOS)
-            .frame(minHeight: 50)
-            #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -147,15 +135,17 @@ struct PostScreen: View {
                 ProgressView()
                 Spacer()
             }
-            .padding(.vertical)
+            .padding(.vertical, .spacingLarge)
         } else if post.comments.isEmpty {
             // An error only replaces the comments when it actually cost us them; a failed
             // refresh that still has comments to show stays quiet.
             if let error {
-                ErrorView(error)
+                ErrorView(error, retry: onRetry)
+                    .frame(maxWidth: .infinity)
                     .padding(.vertical)
             } else {
                 ContentUnavailableView("post.comments.none", systemImage: "bubble")
+                    .frame(maxWidth: .infinity)
                     .padding(.vertical)
             }
         }
@@ -163,22 +153,36 @@ struct PostScreen: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: .spacingLarge) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 header
                     .padding(.top)
                     .padding(.horizontal, .spacingHorizontal)
+                    .padding(.bottom, .spacingLarge)
+
                 Divider()
-                VStack(spacing: .spacingHuge) {
-                    CommentTree(post.comments, post: post)
-                    commentsFooter
-                }
-                .padding(.bottom)
-                .padding(.horizontal, .spacingHorizontal)
+
+                CommentTreeRows(
+                    rows: visibleRows,
+                    post: post,
+                    horizontalPadding: .spacingHorizontal,
+                    onToggleCollapse: { id in
+                        withAnimation(.snappy(duration: 0.2)) {
+                            if collapsedIds.contains(id) {
+                                collapsedIds.remove(id)
+                            } else {
+                                collapsedIds.insert(id)
+                            }
+                        }
+                    }
+                )
+
+                commentsFooter
+                    .padding(.horizontal, .spacingHorizontal)
+                    .padding(.bottom, .spacingLarge)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: 740, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
-        .scrollIndicators((post.commentCount ?? 0) > 5 ? .hidden : .automatic)
-        .id(post.id)
         .toolbar {
             ToolbarItem {
                 Menu { PostMenu(post: post) } label: {
@@ -189,7 +193,7 @@ struct PostScreen: View {
         .onAppear {
             ReadManager.shared.markVisited(post)
         }
-        .navigationTitle(nativeTitle ? title : "")
+        .navigationTitle("")
         #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -197,5 +201,7 @@ struct PostScreen: View {
 }
 
 #Preview {
-    PostScreen(.placeholder)
+    NavigationStack {
+        PostScreen(.placeholder)
+    }
 }

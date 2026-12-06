@@ -157,7 +157,8 @@ struct PostDetail: View {
             // gaps used to render as a confident "No comments". No value and no error means
             // loading, full stop.
             isLoading: loaded == nil && state.error == nil,
-            error: state.error
+            error: state.error,
+            onRetry: { fetch.projectedValue.refetch() }
         )
         .unredacted()
         .id(post.id)

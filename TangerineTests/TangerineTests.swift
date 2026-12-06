@@ -342,7 +342,7 @@ struct PostMergeTests {
     func mergeKeepsListingMetadataAndTakesFetchedBody() {
         let fetched = Post(
             id: "1", title: nil, text: "Body text", score: 125, commentCount: 5,
-            comments: [Comment(id: "10", text: "Hi", authorId: "bob", indent: 0)]
+            comments: [Tangerine.Comment(id: "10", text: "Hi", authorId: "bob", indent: 0)]
         )
 
         let merged = listing.merge(from: fetched)
@@ -440,5 +440,58 @@ struct UserAndRoutingTests {
         #expect(API.destination(for: URL(string: "https://news.ycombinator.com/user?id=tosh")!) == .user("tosh"))
         #expect(API.destination(for: URL(string: "https://news.ycombinator.com/news")!) == nil)
         #expect(API.destination(for: URL(string: "https://example.com/item?id=1")!) == nil)
+    }
+}
+
+@Suite("Comment Tree Flattening")
+struct CommentTreeFlattenTests {
+    private let sampleTree: [Tangerine.Comment] = [
+        Tangerine.Comment(
+            id: "1",
+            text: "root 1",
+            indent: 0,
+            children: [
+                Tangerine.Comment(
+                    id: "1.1",
+                    text: "child 1.1",
+                    indent: 1,
+                    children: [
+                        Tangerine.Comment(id: "1.1.1", text: "grandchild", indent: 2)
+                    ]
+                ),
+                Tangerine.Comment(id: "1.2", text: "child 1.2", indent: 1)
+            ]
+        ),
+        Tangerine.Comment(id: "2", text: "root 2", indent: 0)
+    ]
+
+    @Test("Flattens full tree in pre-order with accurate depths")
+    func flattensAllRows() {
+        let rows = CommentTree.flatten(sampleTree)
+
+        #expect(rows.map(\.id) == ["1", "1.1", "1.1.1", "1.2", "2"])
+        #expect(rows.map(\.depth) == [0, 1, 2, 1, 0])
+        #expect(rows.first?.isFirstRoot == true)
+        #expect(rows.last?.isFirstRoot == false)
+    }
+
+    @Test("Collapsing a comment hides all descendants and counts them")
+    func collapsesSubtree() {
+        let rows = CommentTree.flatten(sampleTree, collapsed: ["1"])
+
+        #expect(rows.map(\.id) == ["1", "2"])
+        #expect(rows[0].isCollapsed == true)
+        #expect(rows[0].hiddenDescendantCount == 3)
+        #expect(rows[1].isCollapsed == false)
+        #expect(rows[1].hiddenDescendantCount == 0)
+    }
+
+    @Test("Collapsing a mid-level comment hides only its own subtree")
+    func collapsesMidLevel() {
+        let rows = CommentTree.flatten(sampleTree, collapsed: ["1.1"])
+
+        #expect(rows.map(\.id) == ["1", "1.1", "1.2", "2"])
+        #expect(rows[1].isCollapsed == true)
+        #expect(rows[1].hiddenDescendantCount == 1)
     }
 }
