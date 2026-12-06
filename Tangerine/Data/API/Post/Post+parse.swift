@@ -35,6 +35,10 @@ extension Post {
         let rows = try commentContainer.select("> tbody > tr.athing")
         let comments = tree(from: rows.compactMap(parse(commentRow:)))
 
+        let vote = Parse.voteState(in: postContainer, itemId: postId)
+        let favorite = Parse.favoriteState(in: postContainer)
+        let replyHmac = Parse.replyHmac(in: postContainer)
+
         // Comment permalink pages (`item?id=<commentId>`) put `span.comhead` + `div.comment` inside
         // `.fatitem` instead of `.titleline` + `div.toptext`.
         if let comhead = postContainer.first("span.comhead") {
@@ -56,7 +60,12 @@ extension Post {
                 comments: comments,
                 parentId: parentId,
                 storyId: storyId,
-                storyTitle: storyTitle
+                storyTitle: storyTitle,
+                upvoteAuth: vote.auth,
+                isUpvoted: vote.isUpvoted,
+                favoriteAuth: favorite.auth,
+                isFavorited: favorite.isFavorited,
+                replyHmac: replyHmac
             )
         }
 
@@ -87,7 +96,12 @@ extension Post {
             postedDate: postedDate,
             commentCount: commentCount,
             kind: kind,
-            comments: comments
+            comments: comments,
+            upvoteAuth: vote.auth,
+            isUpvoted: vote.isUpvoted,
+            favoriteAuth: favorite.auth,
+            isFavorited: favorite.isFavorited,
+            replyHmac: replyHmac
         )
     }
 
@@ -124,13 +138,18 @@ extension Post {
         let commtext = row.first("div.comment > .commtext") ?? row.first("div.comment .commtext")
         let body = commtext ?? row.first("div.comment")
 
+        let commentId = row.id()
+        let vote = Parse.voteState(in: row, itemId: commentId)
+
         return Comment(
-            id: row.id(),
+            id: commentId,
             content: body.map(Parse.hnRichText),
             score: commtext.flatMap(Comment.score(fromClassesOf:)),
             authorId: header?.hnUser(),
             postedDate: header?.attr("title", of: ".age").flatMap(Parse.date(fromSubline:)),
-            indent: indent
+            indent: indent,
+            upvoteAuth: vote.auth,
+            isUpvoted: vote.isUpvoted
         )
     }
 

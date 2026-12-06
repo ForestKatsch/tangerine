@@ -8,6 +8,10 @@
 import Aquifer
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var appQueryClient: QueryClient?
+}
+
 @main
 struct TangerineApp: App {
     // A five-second stale time meant almost every tab switch, back-navigation and resume counted as
@@ -21,6 +25,7 @@ struct TangerineApp: App {
         WindowGroup {
             WindowRoot()
                 .queryClient(queryClient)
+                .environment(\.appQueryClient, queryClient)
         }
         #if os(macOS) || os(visionOS)
         .defaultSize(width: 1024, height: 720)

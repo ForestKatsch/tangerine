@@ -25,9 +25,17 @@ enum API {
     }
 
     static let baseURL = URL(string: "https://news.ycombinator.com/")!
+    static let loginURL = URL(string: "https://news.ycombinator.com/login")!
+    static let commentPostURL = URL(string: "https://news.ycombinator.com/comment")!
+    static let submitURL = URL(string: "https://news.ycombinator.com/submit")!
+    static let submitPostURL = URL(string: "https://news.ycombinator.com/r")!
 
     static func itemURL(id: String) -> URL {
         URL(string: "https://news.ycombinator.com/item?id=\(id)")!
+    }
+
+    static func replyURL(id: String) -> URL {
+        URL(string: "https://news.ycombinator.com/reply?id=\(id)")!
     }
 
     static func userURL(id: String) -> URL {
@@ -45,6 +53,41 @@ enum API {
     static func userCommentsURL(id: String) -> URL {
         var components = URLComponents(string: "https://news.ycombinator.com/threads")!
         components.queryItems = [URLQueryItem(name: "id", value: id)]
+        return components.url!
+    }
+
+    static func userFavoritesURL(id: String) -> URL {
+        var components = URLComponents(string: "https://news.ycombinator.com/favorites")!
+        components.queryItems = [URLQueryItem(name: "id", value: id)]
+        return components.url!
+    }
+
+    static func userUpvotedURL(id: String) -> URL {
+        var components = URLComponents(string: "https://news.ycombinator.com/upvoted")!
+        components.queryItems = [URLQueryItem(name: "id", value: id)]
+        return components.url!
+    }
+
+    static func voteURL(id: String, how: String, auth: String) -> URL {
+        var components = URLComponents(string: "https://news.ycombinator.com/vote")!
+        components.queryItems = [
+            URLQueryItem(name: "id", value: id),
+            URLQueryItem(name: "how", value: how),
+            URLQueryItem(name: "auth", value: auth)
+        ]
+        return components.url!
+    }
+
+    static func favoriteURL(id: String, auth: String, unfavorite: Bool = false) -> URL {
+        var components = URLComponents(string: "https://news.ycombinator.com/fave")!
+        var items = [
+            URLQueryItem(name: "id", value: id),
+            URLQueryItem(name: "auth", value: auth)
+        ]
+        if unfavorite {
+            items.append(URLQueryItem(name: "un", value: "t"))
+        }
+        components.queryItems = items
         return components.url!
     }
 
@@ -86,6 +129,38 @@ enum API {
         }
 
         return document
+    }
+
+    /// Sends an `application/x-www-form-urlencoded` POST request and returns the resulting HTML document.
+    static func postForm(_ url: URL, fields: [(String, String)]) async throws -> Document {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringCacheData)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.httpBody = formEncodedBody(fields).data(using: .utf8)
+
+        let html = try await String(decoding: fetch(request), as: UTF8.self)
+        guard !html.isEmpty else {
+            throw TangerineError.generic(.cannotConvertToUtf8)
+        }
+        guard let document = try? SwiftSoup.parse(html) else {
+            throw TangerineError.generic(.cannotParseHtml)
+        }
+        return document
+    }
+
+    /// Strict `application/x-www-form-urlencoded` encoding (escaping `&`, `=`, `+`, etc.).
+    static func formEncodedBody(_ fields: [(String, String)]) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._*")
+        return fields
+            .map { key, value in
+                let encodedKey = key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key
+                let encodedValue = value
+                    .addingPercentEncoding(withAllowedCharacters: allowed)?
+                    .replacingOccurrences(of: "%20", with: "+") ?? value
+                return "\(encodedKey)=\(encodedValue)"
+            }
+            .joined(separator: "&")
     }
 
     /// Fetches `request`, turning any failure — including a non-2xx status — into a `TangerineError`.

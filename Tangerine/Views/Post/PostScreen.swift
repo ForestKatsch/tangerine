@@ -19,6 +19,17 @@ struct PostScreen: View {
     @State
     private var collapsedIds: Set<Comment.ID> = []
 
+    @State
+    private var replyTarget: ReplyTarget?
+
+    @State
+    private var isTogglingFavorite = false
+
+    @State
+    private var actionError: String?
+
+    private var account: AccountManager { AccountManager.shared }
+
     init(_ post: Post, isLoading: Bool = false, error: Error? = nil, onRetry: (() -> Void)? = nil) {
         self.post = post
         self.isLoading = isLoading
@@ -28,6 +39,10 @@ struct PostScreen: View {
 
     private var visibleRows: [CommentTreeRow] {
         CommentTree.flatten(post.comments, collapsed: collapsedIds)
+    }
+
+    private var isFavorited: Bool {
+        account.isFavorited(itemId: post.id, serverValue: post.isFavorited)
     }
 
     @ViewBuilder
@@ -105,7 +120,9 @@ struct PostScreen: View {
             } else {
                 HStack(spacing: .spacingMedium) {
                     if post.score != nil {
-                        PostScoreView(post: post)
+                        PostScoreView(post: post) { err in
+                            actionError = err.localizedDescription
+                        }
                     }
                     author
                 }
@@ -173,6 +190,12 @@ struct PostScreen: View {
                                 collapsedIds.insert(id)
                             }
                         }
+                    },
+                    onReply: account.isSignedIn ? { comment in
+                        replyTarget = ReplyTarget(comment: comment)
+                    } : nil,
+                    onError: { err in
+                        actionError = err.localizedDescription
                     }
                 )
 
@@ -184,10 +207,45 @@ struct PostScreen: View {
             .frame(maxWidth: .infinity)
         }
         .toolbar {
+            if account.isSignedIn, post.kind != .job {
+                ToolbarItemGroup {
+                    Button {
+                        replyTarget = ReplyTarget(post: post)
+                    } label: {
+                        Label("post.reply.action", systemImage: "arrowshape.turn.up.left")
+                    }
+
+                    Button {
+                        Task { await toggleFavorite() }
+                    } label: {
+                        Label(
+                            isFavorited ? "action.unfavorite" : "action.favorite",
+                            systemImage: isFavorited ? "star.fill" : "star"
+                        )
+                    }
+                    .disabled(isTogglingFavorite)
+                }
+            }
+
             ToolbarItem {
                 Menu { PostMenu(post: post) } label: {
                     Label("listing.post.more", systemImage: "square.and.arrow.up")
                 }
+            }
+        }
+        .sheet(item: $replyTarget) { target in
+            ReplySheet(target: target) {
+                onRetry?()
+            }
+        }
+        .alert("error.generic", isPresented: Binding(
+            get: { actionError != nil },
+            set: { if !$0 { actionError = nil } }
+        )) {
+            Button("action.ok", role: .cancel) {}
+        } message: {
+            if let actionError {
+                Text(actionError)
             }
         }
         .onAppear {
@@ -197,6 +255,21 @@ struct PostScreen: View {
         #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
         #endif
+    }
+
+    private func toggleFavorite() async {
+        isTogglingFavorite = true
+        defer { isTogglingFavorite = false }
+
+        do {
+            try await account.toggleFavorite(
+                itemId: post.id,
+                currentlyFavorited: isFavorited,
+                knownAuth: post.favoriteAuth
+            )
+        } catch {
+            actionError = error.localizedDescription
+        }
     }
 }
 

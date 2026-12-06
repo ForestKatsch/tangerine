@@ -17,6 +17,8 @@ struct Comment: Identifiable, Hashable, Sendable {
     /// Nesting depth, taken straight from the parsed HTML (`td.ind[indent]`).
     let indent: Int
     let children: [Comment]
+    let upvoteAuth: String?
+    let isUpvoted: Bool
 
     var text: String? {
         content?.plainText
@@ -30,7 +32,9 @@ struct Comment: Identifiable, Hashable, Sendable {
         authorId: String? = nil,
         postedDate: Date? = nil,
         indent: Int = 0,
-        children: [Comment] = []
+        children: [Comment] = [],
+        upvoteAuth: String? = nil,
+        isUpvoted: Bool = false
     ) {
         self.id = id
         if let content, !content.isEmpty {
@@ -45,6 +49,8 @@ struct Comment: Identifiable, Hashable, Sendable {
         self.postedDate = postedDate
         self.indent = indent
         self.children = children
+        self.upvoteAuth = upvoteAuth
+        self.isUpvoted = isUpvoted
     }
 
     func hash(into hasher: inout Hasher) {
@@ -63,7 +69,9 @@ struct Comment: Identifiable, Hashable, Sendable {
             authorId: authorId,
             postedDate: postedDate,
             indent: indent,
-            children: children
+            children: children,
+            upvoteAuth: upvoteAuth,
+            isUpvoted: isUpvoted
         )
     }
 

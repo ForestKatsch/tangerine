@@ -13,6 +13,9 @@
 		854860D22CD6AC1400D3062C /* CommentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 854860D12CD6AC1400D3062C /* CommentView.swift */; };
 		85A100012F80000100AA0001 /* HNUser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85A100022F80000100AA0001 /* HNUser.swift */; };
 		85A100032F80000100AA0001 /* UserScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85A100042F80000100AA0001 /* UserScreen.swift */; };
+		85A200012F80000200AA0001 /* AccountManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85A200022F80000200AA0001 /* AccountManager.swift */; };
+		85A200032F80000200AA0001 /* ReplySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85A200042F80000200AA0001 /* ReplySheet.swift */; };
+		85A200052F80000200AA0001 /* SubmitPostSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85A200062F80000200AA0001 /* SubmitPostSheet.swift */; };
 		85568B9A2B5B91A700EA2E20 /* ScoreView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85568B992B5B91A700EA2E20 /* ScoreView.swift */; };
 		856288FE2F77984B00BBFD88 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 856288FD2F77984B00BBFD88 /* AppIcon.icon */; };
 		857B3AD82B5DADE500CE90C7 /* AccountScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 857B3AD72B5DADE500CE90C7 /* AccountScreen.swift */; };
@@ -77,6 +80,9 @@
 		854860D12CD6AC1400D3062C /* CommentView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CommentView.swift; sourceTree = "<group>"; };
 		85A100022F80000100AA0001 /* HNUser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HNUser.swift; sourceTree = "<group>"; };
 		85A100042F80000100AA0001 /* UserScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserScreen.swift; sourceTree = "<group>"; };
+		85A200022F80000200AA0001 /* AccountManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountManager.swift; sourceTree = "<group>"; };
+		85A200042F80000200AA0001 /* ReplySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplySheet.swift; sourceTree = "<group>"; };
+		85A200062F80000200AA0001 /* SubmitPostSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubmitPostSheet.swift; sourceTree = "<group>"; };
 		85568B992B5B91A700EA2E20 /* ScoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreView.swift; sourceTree = "<group>"; };
 		856288FD2F77984B00BBFD88 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		857B3AD52B5D23AD00CE90C7 /* Tangerine.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Tangerine.entitlements; sourceTree = "<group>"; };
@@ -173,6 +179,7 @@
 			isa = PBXGroup;
 			children = (
 				857B3AD72B5DADE500CE90C7 /* AccountScreen.swift */,
+				85A200062F80000200AA0001 /* SubmitPostSheet.swift */,
 			);
 			path = Account;
 			sourceTree = "<group>";
@@ -270,12 +277,21 @@
 		85954B9C2AB3FF6800680758 /* API */ = {
 			isa = PBXGroup;
 			children = (
+				85A200072F80000200AA0001 /* Account */,
 				85A100052F80000100AA0001 /* User */,
 				85954BB22AB407EE00680758 /* Post */,
 				85954B9D2AB3FF6D00680758 /* Listing */,
 				85954B9E2AB3FF7300680758 /* API.swift */,
 			);
 			path = API;
+			sourceTree = "<group>";
+		};
+		85A200072F80000200AA0001 /* Account */ = {
+			isa = PBXGroup;
+			children = (
+				85A200022F80000200AA0001 /* AccountManager.swift */,
+			);
+			path = Account;
 			sourceTree = "<group>";
 		};
 		85A100052F80000100AA0001 /* User */ = {
@@ -347,6 +363,7 @@
 				85F54A4E2E16E1FC00512CE6 /* PostMenu.swift */,
 				85E60A422B5D044100BE4DC1 /* CommentTree.swift */,
 				854860D12CD6AC1400D3062C /* CommentView.swift */,
+				85A200042F80000200AA0001 /* ReplySheet.swift */,
 			);
 			path = Post;
 			sourceTree = "<group>";
@@ -543,6 +560,9 @@
 				854860D22CD6AC1400D3062C /* CommentView.swift in Sources */,
 				85A100012F80000100AA0001 /* HNUser.swift in Sources */,
 				85A100032F80000100AA0001 /* UserScreen.swift in Sources */,
+				85A200012F80000200AA0001 /* AccountManager.swift in Sources */,
+				85A200032F80000200AA0001 /* ReplySheet.swift in Sources */,
+				85A200052F80000200AA0001 /* SubmitPostSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

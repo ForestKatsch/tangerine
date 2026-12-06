@@ -79,6 +79,9 @@ struct WindowRoot: View {
     @SceneStorage("selectedTab")
     private var tab: AppTab = .feed(.news)
 
+    @State
+    private var accountPath = NavigationPath()
+
     var body: some View {
         TabView(selection: $tab) {
             ForEach(Feed.allCases) { feed in
@@ -87,9 +90,21 @@ struct WindowRoot: View {
                 }
             }
             Tab("account.label", systemImage: "person.crop.circle", value: AppTab.account) {
-                NavigationStack {
+                NavigationStack(path: $accountPath) {
                     AccountScreen()
+                        .navigationDestination(for: HNDestination.self) { destination in
+                            switch destination {
+                            case let .post(linkedPost):
+                                PostDetail(post: linkedPost)
+                            case let .user(userId):
+                                UserScreen(userId: userId)
+                            }
+                        }
                 }
+                .environment(\.navigateToHN, HNNavigationAction { destination in
+                    accountPath.append(destination)
+                })
+                .handleInAppLinks()
             }
         }
         #if os(iOS)

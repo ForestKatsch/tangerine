@@ -23,8 +23,11 @@ struct PostRow: View {
 
     @ViewBuilder
     var score: some View {
-        if let score = post.score {
-            stat("arrowtriangle.up", Formatter.format(intToAbbreviation: score))
+        let account = AccountManager.shared
+        if let score = account.adjustedScore(itemId: post.id, serverScore: post.score, serverUpvoted: post.isUpvoted) {
+            let upvoted = account.isUpvoted(itemId: post.id, serverValue: post.isUpvoted)
+            stat(upvoted ? "arrowtriangle.up.fill" : "arrowtriangle.up", Formatter.format(intToAbbreviation: score))
+                .foregroundStyle(upvoted ? AnyShapeStyle(.accent) : AnyShapeStyle(.secondary))
         }
     }
 

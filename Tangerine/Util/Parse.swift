@@ -121,6 +121,49 @@ enum Parse {
         return try? isoDateStrategy.parse(isoPart)
     }
 
+    /// Reads the signed-in user's karma from the top bar (`<span id="karma">123</span>`).
+    static func sessionKarma(in document: Document) -> Int? {
+        document.text(of: "span#karma").flatMap { Int($0) }
+    }
+
+    /// Extracts the vote `auth` token and whether `itemId` is already upvoted from a listing row,
+    /// `.fatitem`, or comment row.
+    static func voteState(in element: Element, itemId: String) -> (auth: String?, isUpvoted: Bool) {
+        let upLink = element.first("a#up_\(itemId)")
+        let unLink = element.first("a#un_\(itemId)")
+        let isUpvoted = (upLink?.hasClass("nosee") == true) || unLink != nil
+        let auth = queryParam("auth", from: upLink) ?? queryParam("auth", from: unLink)
+        return (auth, isUpvoted)
+    }
+
+    /// Extracts the favorite `auth` token and current favorite status from an item's subtext/header.
+    static func favoriteState(in element: Element) -> (auth: String?, isFavorited: Bool) {
+        guard let faveLink = element.first(#"a[href^="fave?"]"#) else {
+            return (nil, false)
+        }
+        let auth = queryParam("auth", from: faveLink)
+        let isUn = queryParam("un", from: faveLink) == "t"
+        let textIsUn = (try? faveLink.text())?.localizedCaseInsensitiveContains("un-favorite") == true
+        return (auth, isUn || textIsUn)
+    }
+
+    /// Extracts the hidden `hmac` token from an HN reply/comment form.
+    static func replyHmac(in element: Element) -> String? {
+        element.attr("value", of: #"form[action="comment"] input[name="hmac"]"#)
+    }
+
+    private static func queryParam(_ name: String, from link: Element?) -> String? {
+        guard let href = try? link?.attr("href"),
+              let url = URL(string: href, relativeTo: API.baseURL),
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: true),
+              let value = components.queryItems?.first(where: { $0.name == name })?.value,
+              !value.isEmpty
+        else {
+            return nil
+        }
+        return value
+    }
+
     /// Parses an HN HTML text container (`div.commtext`, `div.toptext`, `div.comment`, or a user's
     /// `about` cell) directly into structured blocks.
     static func hnRichText(_ element: Element) -> HNText {

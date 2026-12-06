@@ -45,6 +45,12 @@ struct Post: Identifiable, Hashable, Sendable {
     let parentId: String?
     let storyId: String?
     let storyTitle: String?
+    /// Authenticated action tokens parsed from signed-in HN pages.
+    let upvoteAuth: String?
+    let isUpvoted: Bool
+    let favoriteAuth: String?
+    let isFavorited: Bool
+    let replyHmac: String?
 
     var text: String? {
         content?.plainText
@@ -64,7 +70,12 @@ struct Post: Identifiable, Hashable, Sendable {
         comments: [Comment] = [],
         parentId: String? = nil,
         storyId: String? = nil,
-        storyTitle: String? = nil
+        storyTitle: String? = nil,
+        upvoteAuth: String? = nil,
+        isUpvoted: Bool = false,
+        favoriteAuth: String? = nil,
+        isFavorited: Bool = false,
+        replyHmac: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -85,6 +96,11 @@ struct Post: Identifiable, Hashable, Sendable {
         self.parentId = parentId
         self.storyId = storyId
         self.storyTitle = storyTitle
+        self.upvoteAuth = upvoteAuth
+        self.isUpvoted = isUpvoted
+        self.favoriteAuth = favoriteAuth
+        self.isFavorited = isFavorited
+        self.replyHmac = replyHmac
     }
 
     func hash(into hasher: inout Hasher) {
@@ -123,7 +139,12 @@ struct Post: Identifiable, Hashable, Sendable {
             comments: fetched.comments,
             parentId: fetched.parentId ?? parentId,
             storyId: fetched.storyId ?? storyId,
-            storyTitle: fetched.storyTitle ?? storyTitle
+            storyTitle: fetched.storyTitle ?? storyTitle,
+            upvoteAuth: fetched.upvoteAuth ?? upvoteAuth,
+            isUpvoted: fetched.upvoteAuth != nil ? fetched.isUpvoted : isUpvoted,
+            favoriteAuth: fetched.favoriteAuth ?? favoriteAuth,
+            isFavorited: fetched.favoriteAuth != nil ? fetched.isFavorited : isFavorited,
+            replyHmac: fetched.replyHmac ?? replyHmac
         )
     }
 

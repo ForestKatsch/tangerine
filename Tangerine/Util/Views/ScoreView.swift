@@ -7,24 +7,72 @@
 
 import SwiftUI
 
-/// A post's score pill shown in the post byline.
+/// A post's score pill shown in the post byline. Interactive when signed in so the user can
+/// upvote or unvote directly; displays as a clean read-only pill when signed out.
 struct PostScoreView: View {
     var post: Post
+    var onError: ((Error) -> Void)?
 
-    var body: some View {
+    @State
+    private var isVoting = false
+
+    private var account: AccountManager { AccountManager.shared }
+
+    private var isUpvoted: Bool {
+        account.isUpvoted(itemId: post.id, serverValue: post.isUpvoted)
+    }
+
+    private var displayedScore: Int {
+        account.adjustedScore(itemId: post.id, serverScore: post.score, serverUpvoted: post.isUpvoted) ?? 0
+    }
+
+    private var pillLabel: some View {
         Label {
-            Text((post.score ?? 0).formatted())
+            Text(displayedScore.formatted())
                 .monospacedDigit()
         } icon: {
             Image(systemName: "arrowtriangle.up.fill")
                 .imageScale(.small)
         }
         .font(.subheadline.weight(.medium))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(isUpvoted ? AnyShapeStyle(.accent) : AnyShapeStyle(.secondary))
         .padding(.horizontal, .spacingMedium)
         .padding(.vertical, .spacingSmall)
-        .background(.fill.quinary, in: Capsule())
+        .background(
+            isUpvoted ? AnyShapeStyle(.accent.opacity(0.15)) : AnyShapeStyle(.fill.quinary),
+            in: Capsule()
+        )
         .fixedSize()
+    }
+
+    var body: some View {
+        if account.isSignedIn {
+            Button {
+                Task { await toggleVote() }
+            } label: {
+                pillLabel
+            }
+            .buttonStyle(.plain)
+            .disabled(isVoting)
+            .accessibilityLabel(isUpvoted ? Text("action.unvote") : Text("action.upvote"))
+        } else {
+            pillLabel
+        }
+    }
+
+    private func toggleVote() async {
+        isVoting = true
+        defer { isVoting = false }
+
+        do {
+            try await account.toggleUpvote(
+                itemId: post.id,
+                currentlyUpvoted: isUpvoted,
+                knownAuth: post.upvoteAuth
+            )
+        } catch {
+            onError?(error)
+        }
     }
 }
 

@@ -43,6 +43,8 @@ struct CommentTreeRows: View {
     var post: Post?
     var horizontalPadding: CGFloat = .spacingHorizontal
     var onToggleCollapse: ((Comment.ID) -> Void)?
+    var onReply: ((Comment) -> Void)?
+    var onError: ((Error) -> Void)?
 
     private var indentStep: CGFloat {
         horizontalSizeClass == .compact ? 11 : 16
@@ -86,7 +88,11 @@ struct CommentTreeRows: View {
                     depthOverflow: depthOverflow,
                     onToggleCollapse: onToggleCollapse.map { toggle in
                         { toggle(row.comment.id) }
-                    }
+                    },
+                    onReply: onReply.map { reply in
+                        { reply(row.comment) }
+                    },
+                    onError: onError
                 )
                 .padding(.vertical, row.depth == 0 ? 14 : 10)
                 .padding(.leading, CGFloat(visualDepth) * indentStep)

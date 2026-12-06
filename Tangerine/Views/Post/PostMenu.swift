@@ -10,7 +10,28 @@ import SwiftUI
 struct PostMenu: View {
     var post: Post
 
+    private var account: AccountManager { AccountManager.shared }
+
     var body: some View {
+        if account.isSignedIn, post.kind != .job {
+            let upvoted = account.isUpvoted(itemId: post.id, serverValue: post.isUpvoted)
+            Button {
+                Task {
+                    try? await account.toggleUpvote(
+                        itemId: post.id,
+                        currentlyUpvoted: upvoted,
+                        knownAuth: post.upvoteAuth
+                    )
+                }
+            } label: {
+                Label(
+                    upvoted ? "action.unvote" : "action.upvote",
+                    systemImage: upvoted ? "arrowtriangle.up.fill" : "arrowtriangle.up"
+                )
+            }
+            Divider()
+        }
+
         #if !os(tvOS)
             LinkActions(
                 url: post.hnUrl, share: "share.post.hnUrl", copy: "copy.post.hnUrl",

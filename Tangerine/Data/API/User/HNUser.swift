@@ -122,3 +122,29 @@ struct FetchUserSubmissions: Query {
         }
     }
 }
+
+struct FetchUserFavorites: Query {
+    let userId: String
+
+    func fetch() async throws -> [Post] {
+        let url = API.userFavoritesURL(id: userId)
+        do {
+            return try await Post.parse(fromListingPage: API.fetchHTML(url), url: url)
+        } catch TangerineError.noMoreResults {
+            return []
+        }
+    }
+}
+
+struct FetchUserUpvoted: Query {
+    let userId: String
+
+    func fetch() async throws -> [Post] {
+        let url = API.userUpvotedURL(id: userId)
+        do {
+            return try await Post.parse(fromListingPage: API.fetchHTML(url), url: url)
+        } catch TangerineError.noMoreResults {
+            return []
+        }
+    }
+}

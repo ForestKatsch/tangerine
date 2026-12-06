@@ -14,6 +14,17 @@ struct CommentView: View {
     var hiddenDescendantCount: Int
     var depthOverflow: Int
     var onToggleCollapse: (() -> Void)?
+    var onReply: (() -> Void)?
+    var onError: ((Error) -> Void)?
+
+    @State
+    private var isVoting = false
+
+    private var account: AccountManager { AccountManager.shared }
+
+    private var isUpvoted: Bool {
+        account.isUpvoted(itemId: comment.id, serverValue: comment.isUpvoted)
+    }
 
     init(
         _ comment: Comment,
@@ -21,7 +32,9 @@ struct CommentView: View {
         isCollapsed: Bool = false,
         hiddenDescendantCount: Int = 0,
         depthOverflow: Int = 0,
-        onToggleCollapse: (() -> Void)? = nil
+        onToggleCollapse: (() -> Void)? = nil,
+        onReply: (() -> Void)? = nil,
+        onError: ((Error) -> Void)? = nil
     ) {
         self.comment = comment
         self.post = post
@@ -29,6 +42,8 @@ struct CommentView: View {
         self.hiddenDescendantCount = hiddenDescendantCount
         self.depthOverflow = depthOverflow
         self.onToggleCollapse = onToggleCollapse
+        self.onReply = onReply
+        self.onError = onError
     }
 
     @ViewBuilder
@@ -86,6 +101,21 @@ struct CommentView: View {
 
             Spacer(minLength: 4)
 
+            if account.isSignedIn, !isCollapsed {
+                Button {
+                    Task { await toggleVote() }
+                } label: {
+                    Image(systemName: isUpvoted ? "arrowtriangle.up.fill" : "arrowtriangle.up")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(isUpvoted ? AnyShapeStyle(.accent) : AnyShapeStyle(.secondary))
+                        .frame(width: .icon, height: .icon)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(isVoting)
+                .accessibilityLabel(isUpvoted ? Text("action.unvote") : Text("action.upvote"))
+            }
+
             if let onToggleCollapse {
                 Button(action: onToggleCollapse) {
                     Image(systemName: isCollapsed ? "chevron.down" : "chevron.up")
@@ -98,6 +128,22 @@ struct CommentView: View {
             }
 
             Menu {
+                if account.isSignedIn {
+                    Button {
+                        Task { await toggleVote() }
+                    } label: {
+                        Label(
+                            isUpvoted ? "action.unvote" : "action.upvote",
+                            systemImage: isUpvoted ? "arrowtriangle.up.fill" : "arrowtriangle.up"
+                        )
+                    }
+                    if let onReply {
+                        Button(action: onReply) {
+                            Label("post.reply.action", systemImage: "arrowshape.turn.up.left")
+                        }
+                    }
+                    Divider()
+                }
                 if let authorId = comment.authorId {
                     NavigationLink(value: HNDestination.user(authorId)) {
                         Label("user.view-profile", systemImage: "person.crop.circle")
@@ -141,6 +187,21 @@ struct CommentView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func toggleVote() async {
+        isVoting = true
+        defer { isVoting = false }
+
+        do {
+            try await account.toggleUpvote(
+                itemId: comment.id,
+                currentlyUpvoted: isUpvoted,
+                knownAuth: comment.upvoteAuth
+            )
+        } catch {
+            onError?(error)
+        }
     }
 }
 

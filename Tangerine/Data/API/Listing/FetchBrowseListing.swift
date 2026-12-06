@@ -73,6 +73,9 @@ extension Post {
             kind = .job
         }
 
+        let voteInRow = Parse.voteState(in: element, itemId: id)
+        let voteInFooter = Parse.voteState(in: footer, itemId: id)
+
         return Post(
             id: id,
             title: title,
@@ -81,7 +84,9 @@ extension Post {
             authorId: footer.hnUser(),
             postedDate: footer.attr("title", of: ".age").flatMap(Parse.date(fromSubline:)),
             commentCount: (try? commentLink?.text()).flatMap(commentCount(from:)),
-            kind: kind
+            kind: kind,
+            upvoteAuth: voteInRow.auth ?? voteInFooter.auth,
+            isUpvoted: voteInRow.isUpvoted || voteInFooter.isUpvoted
         )
     }
 

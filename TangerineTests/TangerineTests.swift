@@ -497,3 +497,79 @@ struct CommentTreeFlattenTests {
         #expect(rows[1].hiddenDescendantCount == 1)
     }
 }
+
+@Suite("Account & Authenticated Markup")
+struct AccountTests {
+    @Test("Extracts username from HN user session cookie")
+    func extractsUsernameFromCookie() {
+        #expect(AccountManager.username(fromCookieValue: "forest&abcdef123456") == "forest")
+        #expect(AccountManager.username(fromCookieValue: "zlsa&a&b") == "zlsa")
+        #expect(AccountManager.username(fromCookieValue: "&token") == nil)
+        #expect(AccountManager.username(fromCookieValue: "malformed") == nil)
+    }
+
+    @Test("Encodes form fields strictly for application/x-www-form-urlencoded")
+    func encodesFormBody() {
+        let body = API.formEncodedBody([
+            ("acct", "user name"),
+            ("pw", "a+b&c=d"),
+            ("goto", "item?id=123")
+        ])
+
+        #expect(body == "acct=user+name&pw=a%2Bb%26c%3Dd&goto=item%3Fid%3D123")
+    }
+
+    @Test("Parses authenticated vote, favorite, and reply hmac tokens on an item page")
+    func parsesAuthenticatedItemTokens() throws {
+        let html = """
+        <html><body><center><table id="hnmain">
+        <tr><td><span class="pagetop"><a id="me" href="user?id=forest">forest</a> (<span id="karma">420</span>)</span></td></tr>
+        <tr id="bigbox"><td>
+        <table class="fatitem">
+          <tr class="athing submission" id="100">
+            <td class="votelinks"><a id="up_100" class="clicky nosee" href="vote?id=100&amp;how=up&amp;auth=tok100&amp;goto=item%3Fid%3D100"></a></td>
+            <td class="title"><span class="titleline"><a href="https://example.com/">Signed-in Story</a></span></td>
+          </tr>
+          <tr><td colspan="2"></td><td class="subtext"><span class="subline">
+            <span class="score">10 points</span> by <a href="user?id=alice">alice</a>
+            <span class="age" title="2026-12-05T17:22:31"><a href="item?id=100">1 hour ago</a></span>
+            | <a id="un_100" href="vote?id=100&amp;how=un&amp;auth=tok100&amp;goto=item%3Fid%3D100">unvote</a>
+            | <a href="fave?id=100&amp;un=t&amp;auth=fav100">un-favorite</a>
+            | <a href="item?id=100">1&nbsp;comment</a>
+          </span></td></tr>
+          <tr><td colspan="2"></td><td>
+            <form action="comment" method="post">
+              <input type="hidden" name="parent" value="100">
+              <input type="hidden" name="hmac" value="hmac100">
+              <textarea name="text"></textarea>
+            </form>
+          </td></tr>
+        </table>
+        <table class="comment-tree">
+          <tr class="athing comtr" id="200"><td><table><tr>
+            <td class="ind" indent="0"></td>
+            <td class="votelinks"><a id="up_200" href="vote?id=200&amp;how=up&amp;auth=tok200&amp;goto=item%3Fid%3D100"></a></td>
+            <td class="default">
+              <span class="comhead"><a href="user?id=bob">bob</a> <span class="age" title="2026-12-05T17:30:00"><a>now</a></span></span>
+              <div class="comment"><div class="commtext c00">Great post!</div></div>
+            </td>
+          </tr></table></td></tr>
+        </table>
+        </td></tr></table></center></body></html>
+        """
+
+        let doc = try SwiftSoup.parse(html)
+        let post = try Post.parse(fromPostPage: doc, postId: "100")
+
+        #expect(Parse.sessionKarma(in: doc) == 420)
+        #expect(post.upvoteAuth == "tok100")
+        #expect(post.isUpvoted == true)
+        #expect(post.favoriteAuth == "fav100")
+        #expect(post.isFavorited == true)
+        #expect(post.replyHmac == "hmac100")
+
+        let comment = try #require(post.comments.first)
+        #expect(comment.upvoteAuth == "tok200")
+        #expect(comment.isUpvoted == false)
+    }
+}
