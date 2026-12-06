@@ -36,6 +36,40 @@ enum API {
         return components.url!
     }
 
+    static func userSubmissionsURL(id: String) -> URL {
+        var components = URLComponents(string: "https://news.ycombinator.com/submitted")!
+        components.queryItems = [URLQueryItem(name: "id", value: id)]
+        return components.url!
+    }
+
+    static func userCommentsURL(id: String) -> URL {
+        var components = URLComponents(string: "https://news.ycombinator.com/threads")!
+        components.queryItems = [URLQueryItem(name: "id", value: id)]
+        return components.url!
+    }
+
+    /// Recognizes internal Hacker News links (`item?id=...` and `user?id=...`) so they can be
+    /// opened natively in the navigation stack instead of bouncing out to Safari.
+    static func destination(for url: URL) -> HNDestination? {
+        guard let host = url.host()?.lowercased(),
+              host == "news.ycombinator.com" || host == "www.news.ycombinator.com",
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: true),
+              let id = components.queryItems?.first(where: { $0.name == "id" })?.value,
+              !id.isEmpty
+        else {
+            return nil
+        }
+
+        switch components.path {
+        case "/item":
+            return .post(Post(id: id))
+        case "/user":
+            return .user(id)
+        default:
+            return nil
+        }
+    }
+
     private static let userAgent =
         "Tangerine / \(Bundle.main.appVersionLong ?? "?") (build #\(Bundle.main.appBuild ?? "?"))"
 

@@ -64,11 +64,37 @@ struct PostScreen: View {
     }
 
     @ViewBuilder
+    var commentContext: some View {
+        if post.kind == .comment, post.storyId != nil || post.parentId != nil {
+            HStack(spacing: .spacingMedium) {
+                if let parentId = post.parentId, parentId != post.storyId {
+                    NavigationLink(value: HNDestination.post(Post(id: parentId))) {
+                        Label("post.comment.parent", systemImage: "arrow.turn.left.up")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                if let storyId = post.storyId {
+                    NavigationLink(value: HNDestination.post(Post(id: storyId, title: post.storyTitle))) {
+                        Label(post.storyTitle ?? "post.comment.story", systemImage: "newspaper")
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
     var author: some View {
         if let authorId = post.authorId {
-            Label(authorId, systemImage: "person.fill")
-                .foregroundStyle(.secondary)
-                .fixedSize()
+            NavigationLink(value: HNDestination.user(authorId)) {
+                Label(authorId, systemImage: "person.fill")
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -100,6 +126,7 @@ struct PostScreen: View {
 
     var header: some View {
         VStack(alignment: .leading, spacing: .spacingLarge) {
+            commentContext
             if !nativeTitle {
                 titleView
             }

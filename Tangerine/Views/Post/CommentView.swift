@@ -21,16 +21,19 @@ struct CommentView: View {
         if let authorId = comment.authorId {
             let isOp = authorId == post?.authorId
 
-            HStack {
-                if isOp {
-                    Label(authorId, systemImage: "person.fill")
-                        .fixedSize()
-                } else {
-                    Text(authorId)
-                        .fixedSize()
+            NavigationLink(value: HNDestination.user(authorId)) {
+                HStack {
+                    if isOp {
+                        Label(authorId, systemImage: "person.fill")
+                            .fixedSize()
+                    } else {
+                        Text(authorId)
+                            .fixedSize()
+                    }
                 }
+                .font(isOp ? .subheadline.bold() : .subheadline)
             }
-            .font(isOp ? .subheadline.bold() : .subheadline)
+            .buttonStyle(.plain)
         }
     }
 
@@ -48,9 +51,19 @@ struct CommentView: View {
             postedDate
             Spacer()
             Menu {
-                ShareLink(item: comment.hnUrl) {
-                    Label("share.post.comment.hnUrl", systemImage: "bubble.left.and.bubble.right")
+                if let authorId = comment.authorId {
+                    NavigationLink(value: HNDestination.user(authorId)) {
+                        Label("user.view-profile", systemImage: "person.crop.circle")
+                    }
                 }
+                #if !os(tvOS)
+                    ShareLink(item: comment.hnUrl) {
+                        Label("share.post.comment.hnUrl", systemImage: "bubble.left.and.bubble.right")
+                    }
+                #endif
+                #if os(macOS)
+                    CopyLink(destination: comment.hnUrl, label: "copy.post.comment.hnUrl")
+                #endif
             } label: {
                 Label("post.comment.more", systemImage: "ellipsis")
                     .labelStyle(.iconOnly)

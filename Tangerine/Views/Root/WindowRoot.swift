@@ -122,6 +122,9 @@ struct ListingScreen: View {
     @State
     private var post: Post?
 
+    @State
+    private var detailPath = NavigationPath()
+
     /// Start with the listing showing. Where the split view lays the columns out side by side this
     /// is what it would do anyway; where it slides the sidebar over the detail instead — a phone
     /// wide enough to count as `.regular`, like an unfolded Duo — the default is a *closed*
@@ -145,23 +148,40 @@ struct ListingScreen: View {
             .navigationSplitViewColumnWidth(min: 280, ideal: 360, max: 480)
         } detail: {
             if let post {
-                NavigationStack {
+                NavigationStack(path: $detailPath) {
                     PostDetail(post: post)
-                        .handleInAppLinks()
+                        .navigationDestination(for: HNDestination.self) { destination in
+                            switch destination {
+                            case let .post(linkedPost):
+                                PostDetail(post: linkedPost)
+                            case let .user(userId):
+                                UserScreen(userId: userId)
+                            }
+                        }
                 }
+                .environment(\.navigateToHN) { destination in
+                    detailPath.append(destination)
+                }
+                .handleInAppLinks()
             } else {
                 ContentUnavailableView("listing.post.none", systemImage: "newspaper")
             }
+        }
+        // Reset pushed detail links whenever the user picks a different root post.
+        .onChange(of: post) {
+            detailPath = NavigationPath()
         }
         // The selected post belongs to the listing it came from.
         .onChange(of: type) {
             post = nil
         }
+        #if os(iOS)
         // A `NavigationSplitView` nested in a `Tab` doesn't extend its columns under the status
         // bar the way it does on its own — it gets clipped below, leaving a bare strip across the
         // top. Letting it own that edge puts the column backgrounds back under the status bar;
         // the split view still insets its own bars and content normally.
         .ignoresSafeArea(.container, edges: .top)
+        #endif
     }
 }
 

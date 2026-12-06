@@ -396,3 +396,49 @@ struct ReadManagerTests {
         #expect(!manager.hasVisited(Post(id: "2", title: "Another")))
     }
 }
+
+@Suite("User Parsing & Routing")
+struct UserAndRoutingTests {
+    @Test("Parses live HN user profile with karma, timestamp, and bare-URL bio")
+    func parsesUserProfile() throws {
+        let html = """
+        <html><body><center><table id="hnmain"><tr id="bigbox"><td>
+        <table border="0">
+          <tr class="athing"><td valign="top">user:</td><td timestamp="1273014226"><a href="user?id=tosh">tosh</a></td></tr>
+          <tr><td valign="top">created:</td><td><span class="age"><a href="front?day=2010-05-04&birth=tosh">May 4, 2010</a></span></td></tr>
+          <tr><td valign="top">karma:</td><td>191066</td></tr>
+          <tr><td valign="top">about:</td><td>https:&#x2F;&#x2F;smolenv.com (a smol agent)<p>Second line</td></tr>
+        </table>
+        </td></tr></table></center></body></html>
+        """
+
+        let user = try HNUser.parse(fromUserPage: SwiftSoup.parse(html), userId: "tosh")
+
+        #expect(user.id == "tosh")
+        #expect(user.karma == 191_066)
+        #expect(user.createdText == "May 4, 2010")
+        #expect(user.createdDate == Date(timeIntervalSince1970: 1_273_014_226))
+        #expect(user.about?.blocks.count == 2)
+        if case let .paragraph(first)? = user.about?.blocks.first {
+            #expect(first.runs.compactMap(\.link).contains(URL(string: "https://smolenv.com")!))
+        } else {
+            Issue.record("Expected paragraph in user bio")
+        }
+    }
+
+    @Test("Throws when user page has no user row")
+    func missingUserThrows() {
+        let html = "<html><body>No such user.</body></html>"
+        #expect(throws: Error.self) {
+            try HNUser.parse(fromUserPage: SwiftSoup.parse(html), userId: "nobody")
+        }
+    }
+
+    @Test("Routes internal HN item and user URLs in-app and leaves external links alone")
+    func routesInternalHNLinks() {
+        #expect(API.destination(for: URL(string: "https://news.ycombinator.com/item?id=50779419")!) == .post(Post(id: "50779419")))
+        #expect(API.destination(for: URL(string: "https://news.ycombinator.com/user?id=tosh")!) == .user("tosh"))
+        #expect(API.destination(for: URL(string: "https://news.ycombinator.com/news")!) == nil)
+        #expect(API.destination(for: URL(string: "https://example.com/item?id=1")!) == nil)
+    }
+}

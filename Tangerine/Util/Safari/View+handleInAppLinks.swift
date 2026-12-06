@@ -7,6 +7,16 @@
 
 import SwiftUI
 
+/// In-app Hacker News navigation targets pushed onto the detail `NavigationStack`.
+enum HNDestination: Hashable, Sendable {
+    case post(Post)
+    case user(String)
+}
+
+extension EnvironmentValues {
+    @Entry var navigateToHN: (@MainActor @Sendable (HNDestination) -> Void)?
+}
+
 #if os(iOS)
     import SafariServices
 
@@ -55,46 +65,55 @@ import SwiftUI
             }
         }
     }
-
-    /// Monitors the `openURL` environment variable and handles them in-app instead of via
-    /// the external web browser.
-    private struct InAppLinksModifier: ViewModifier {
-        @State
-        private var link: InAppLink?
-
-        func body(content: Content) -> some View {
-            content
-                .environment(\.openURL, OpenURLAction { url in
-                    /// Catch any URLs that are about to be opened in an external browser and show
-                    /// them here instead.
-                    link = InAppLink(url: url)
-                    return .handled
-                })
-                // Full screen rather than a sheet: Apple's guidance is to present this modally in
-                // the default style, and specifically not to use a page or form sheet "to display
-                // content from websites".
-                .fullScreenCover(item: $link) { link in
-                    SFSafariView(url: link.url) { self.link = nil }
-                        .ignoresSafeArea()
-                }
-        }
-    }
 #endif
 
-extension View {
-    /// Monitor the `openURL` environment variable and handle them in-app instead of via the
-    /// external web browser, presenting Safari over the whole window.
-    ///
-    /// The override travels down the environment to every link below it, so apply this once per
-    /// screen that contains links rather than once per link.
-    ///
-    /// On other platforms links open in the default browser, as they would anyway.
-    @ViewBuilder
-    func handleInAppLinks() -> some View {
+/// Monitors the `openURL` environment action: routes Hacker News item and user links natively
+/// in-app on all platforms, and opens external HTTP(S) URLs in `SFSafariViewController` on iOS.
+private struct InAppLinksModifier: ViewModifier {
+    @Environment(\.navigateToHN)
+    private var navigateToHN
+
+    #if os(iOS)
+        @State
+        private var link: InAppLink?
+    #endif
+
+    func body(content: Content) -> some View {
+        let routed = content
+            .environment(\.openURL, OpenURLAction { url in
+                if let destination = API.destination(for: url), let navigateToHN {
+                    navigateToHN(destination)
+                    return .handled
+                }
+
+                #if os(iOS)
+                    if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+                        link = InAppLink(url: url)
+                        return .handled
+                    }
+                #endif
+
+                return .systemAction
+            })
+
         #if os(iOS)
-            modifier(InAppLinksModifier())
+            // Full screen rather than a sheet: Apple's guidance is to present this modally in
+            // the default style, and specifically not to use a page or form sheet "to display
+            // content from websites".
+            routed.fullScreenCover(item: $link) { link in
+                SFSafariView(url: link.url) { self.link = nil }
+                    .ignoresSafeArea()
+            }
         #else
-            self
+            routed
         #endif
+    }
+}
+
+extension View {
+    /// Route Hacker News item/user links in-app and, on iOS, present external HTTP(S) links in
+    /// Safari over the whole window.
+    func handleInAppLinks() -> some View {
+        modifier(InAppLinksModifier())
     }
 }

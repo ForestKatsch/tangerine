@@ -147,6 +147,16 @@
         }
       }
     },
+    "copy.post.comment.hnUrl" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy comment link"
+          }
+        }
+      }
+    },
     "copy.post.hnUrl" : {
       "localizations" : {
         "en" : {
@@ -163,6 +173,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copy…"
+          }
+        }
+      }
+    },
+    "copy.user.hnUrl" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy profile link"
           }
         }
       }
@@ -233,6 +253,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No more results"
+          }
+        }
+      }
+    },
+    "error.retry" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try Again"
           }
         }
       }
@@ -458,6 +488,26 @@
         }
       }
     },
+    "post.comment.parent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parent"
+          }
+        }
+      }
+    },
+    "post.comment.story" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Story"
+          }
+        }
+      }
+    },
     "post.comments.none" : {
       "localizations" : {
         "en" : {
@@ -534,6 +584,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Share…"
+          }
+        }
+      }
+    },
+    "share.user.hnUrl" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share profile…"
+          }
+        }
+      }
+    },
+    "user.about" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About"
+          }
+        }
+      }
+    },
+    "user.comments.open" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View comments on HN"
+          }
+        }
+      }
+    },
+    "user.joined %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Joined %@"
+          }
+        }
+      }
+    },
+    "user.karma" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karma"
+          }
+        }
+      }
+    },
+    "user.submissions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Submissions"
+          }
+        }
+      }
+    },
+    "user.submissions.none" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No submissions"
+          }
+        }
+      }
+    },
+    "user.view-profile" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View profile"
           }
         }
       }
