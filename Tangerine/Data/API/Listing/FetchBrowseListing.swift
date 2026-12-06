@@ -17,15 +17,18 @@ extension API.ListingType {
         let path = self == .new ? "newest" : rawValue
         return URL(string: "https://news.ycombinator.com/\(path)")!
     }
+}
 
-    /// `page` counts from zero; HN's `p` counts from one.
-    func url(page: Int) -> URL {
-        url.appending(queryItems: [URLQueryItem(name: "p", value: String(page + 1))])
-    }
+/// One parsed listing page, carrying both its posts and HN's exact next-page cursor/page URL
+/// (`a.morelink`), since `/news`, `/ask`, and `/show` paginate with `?p=N` while `/newest` and
+/// `/jobs` paginate with `?next=<id>&n=<offset>`.
+struct ListingPage: Sendable {
+    let posts: [Post]
+    let nextURL: URL?
 }
 
 extension Post {
-    static func parse(fromListingPage document: Document, url: URL? = nil, listingType type: API.ListingType? = nil) throws -> [Post] {
+    static func parsePage(fromListingPage document: Document, url: URL? = nil, listingType type: API.ListingType? = nil) throws -> ListingPage {
         guard let main = document.first("#hnmain") else {
             throw TangerineError.generic(.cannotParseHtml, context: "#hnmain")
         }
@@ -38,22 +41,34 @@ extension Post {
             throw TangerineError.generic(.cannotParseHtml, context: "listing items")
         }
 
-        let posts = items.map { parse(listingItem: $0, url: url, type: type) }
+        let base = url ?? type?.url ?? API.baseURL
+        let posts = items.map { parse(listingItem: $0, url: base, type: type) }
 
         if posts.isEmpty {
             throw TangerineError.noMoreResults
         }
 
-        return posts
+        let nextURL = container.attr("href", of: "a.morelink")
+            .flatMap { URL(string: $0, relativeTo: base)?.absoluteURL }
+
+        return ListingPage(posts: posts, nextURL: nextURL)
+    }
+
+    static func parse(fromListingPage document: Document, url: URL? = nil, listingType type: API.ListingType? = nil) throws -> [Post] {
+        try parsePage(fromListingPage: document, url: url, listingType: type).posts
     }
 
     /// One listing entry: a `.athing` row with the title, followed by a row whose `.subtext` holds
     /// everything else.
-    private static func parse(listingItem element: Element, url: URL?, type: API.ListingType?) -> Post {
+    private static func parse(listingItem element: Element, url: URL, type: API.ListingType?) -> Post {
         let id = element.id()
-        let titleLink = element.first(".titleline")?.first("a")
-        let title = try? titleLink?.text()
-        var link = (try? titleLink?.attr("href")).flatMap { URL(string: $0, relativeTo: url) }
+        let titleLink = element.first(".titleline > a")
+        let title = (try? titleLink?.text()).flatMap { $0.isEmpty ? nil : $0 }
+        var link = (try? titleLink?.attr("href")).flatMap { URL(string: $0, relativeTo: url)?.absoluteURL }
+        if link == API.itemURL(id: id) {
+            link = nil
+        }
+
         var kind: Kind = type == .jobs ? .job : .normal
 
         guard let footer = (try? element.nextElementSibling())?.first(".subtext") else {
@@ -62,14 +77,17 @@ extension Post {
         }
 
         let commentLink = try? footer.select("a[href^=item]").last()
-
-        // If the comment URL and link URL go to the same URL, it's a text post!
-        if let href = try? commentLink?.attr("href"), URL(string: href, relativeTo: url) == link {
+        if let href = try? commentLink?.attr("href"), URL(string: href, relativeTo: url)?.absoluteURL == link {
             link = nil
         }
 
-        // Job posts have a "hide" link and nothing after it.
-        if let hide = footer.first("a[href^=hide]"), (try? hide.nextElementSibling()) == nil {
+        let score = footer.text(of: ".score").flatMap(Parse.int)
+        let authorId = footer.hnUser()
+        let commentCount = (try? commentLink?.text()).flatMap(commentCount(from:))
+
+        // Job postings (both on `/jobs` and interleaved into `/news`) carry only an age timestamp
+        // in `.subtext` — no score, author, or comments link.
+        if type == .jobs || (score == nil && authorId == nil && commentCount == nil) {
             kind = .job
         }
 
@@ -80,10 +98,10 @@ extension Post {
             id: id,
             title: title,
             link: link,
-            score: footer.text(of: ".score").flatMap(Parse.int),
-            authorId: footer.hnUser(),
+            score: score,
+            authorId: authorId,
             postedDate: footer.attr("title", of: ".age").flatMap(Parse.date(fromSubline:)),
-            commentCount: (try? commentLink?.text()).flatMap(commentCount(from:)),
+            commentCount: commentCount,
             kind: kind,
             upvoteAuth: voteInRow.auth ?? voteInFooter.auth,
             isUpvoted: voteInRow.isUpvoted || voteInFooter.isUpvoted
@@ -105,32 +123,34 @@ extension Post {
 }
 
 struct FetchBrowseListing: InfiniteQuery {
-    typealias Page = [Post]
-    typealias PageParam = Int
+    typealias Page = ListingPage
+    typealias PageParam = URL
 
     let type: API.ListingType
 
-    var initialPageParam: Int { 0 }
+    var initialPageParam: URL { type.url }
 
-    func fetch(page param: Int) async throws -> [Post] {
-        let url = type.url(page: param)
-        return try await Post.parse(fromListingPage: API.fetchHTML(url), url: url, listingType: type)
+    func fetch(page url: URL) async throws -> ListingPage {
+        try await Post.parsePage(fromListingPage: API.fetchHTML(url), url: url, listingType: type)
     }
 
-    // Forward-only: as long as the last page returned posts, assume there's another. A page that
-    // comes back empty (HN throws `noMoreResults` first, surfaced as the footer error) ends it.
-    func nextPageParam(after last: [Post], pages _: [[Post]], params: [Int]) -> Int? {
-        last.isEmpty ? nil : (params.last ?? 0) + 1
+    func nextPageParam(after last: ListingPage, pages _: [ListingPage], params _: [URL]) -> URL? {
+        last.nextURL
     }
 
     // HN paginates by position in a feed that keeps moving, so a post can slide off page N onto
     // page N+1 between two requests and arrive on both. `ForEach(posts, id: \.id)` renders that as
     // two rows with one identity, which SwiftUI resolves by jumping the scroll position around.
     // Keep the first occurrence of each post and drop the rest.
-    func reconcile(_ value: PagedValue<[Post], Int>) -> PagedValue<[Post], Int> {
+    func reconcile(_ value: PagedValue<ListingPage, URL>) -> PagedValue<ListingPage, URL> {
         var seen = Set<Post.ID>()
         return PagedValue(
-            pages: value.pages.map { page in page.filter { seen.insert($0.id).inserted } },
+            pages: value.pages.map { page in
+                ListingPage(
+                    posts: page.posts.filter { seen.insert($0.id).inserted },
+                    nextURL: page.nextURL
+                )
+            },
             params: value.params
         )
     }

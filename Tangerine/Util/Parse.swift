@@ -56,14 +56,17 @@ extension Element {
 struct HNText: Hashable, Sendable {
     enum Block: Hashable, Sendable {
         case paragraph(AttributedString)
-        case quote(AttributedString)
-        case code(String)
+        case quote(AttributedString, depth: Int = 1)
+        case code(AttributedString)
 
         var plainText: String {
             switch self {
-            case let .paragraph(text): String(text.characters)
-            case let .quote(text): "> " + String(text.characters)
-            case let .code(code): code
+            case let .paragraph(text):
+                String(text.characters)
+            case let .quote(text, depth):
+                String(repeating: ">", count: max(depth, 1)) + " " + String(text.characters)
+            case let .code(code):
+                String(code.characters)
             }
         }
     }
@@ -89,15 +92,14 @@ struct HNText: Hashable, Sendable {
 
         self.blocks = parts.map { part in
             if part.hasPrefix("```") {
-                let code = String(part.dropFirst(3)).trimmingCharacters(in: .newlines)
-                return .code(code)
+                let raw = String(part.dropFirst(3)).trimmingCharacters(in: .newlines)
+                return .code(Parse.linkifyBareURLs(in: AttributedString(Parse.dedent(raw))))
             }
-            if part.hasPrefix(">") {
-                var body = part.dropFirst()
-                if body.first == " " { body = body.dropFirst() }
-                return .quote(Parse.linkifyBareURLs(in: AttributedString(String(body))))
+            let attributed = Parse.linkifyBareURLs(in: AttributedString(part))
+            if let (quoteBody, depth) = Parse.parseQuote(attributed) {
+                return .quote(quoteBody, depth: depth)
             }
-            return .paragraph(Parse.linkifyBareURLs(in: AttributedString(part)))
+            return .paragraph(attributed)
         }
     }
 }
@@ -175,9 +177,8 @@ enum Parse {
             current = AttributedString()
             guard !trimmed.characters.isEmpty else { return }
 
-            if trimmed.characters.first == ">" {
-                let stripped = stripLeadingQuoteMarker(trimmed)
-                blocks.append(.quote(stripped))
+            if let (quoteBody, depth) = parseQuote(trimmed) {
+                blocks.append(.quote(quoteBody, depth: depth))
             } else {
                 blocks.append(.paragraph(trimmed))
             }
@@ -211,7 +212,8 @@ enum Parse {
                 flushCurrent()
                 let code = extractPreformattedText(child)
                 if !code.isEmpty {
-                    blocks.append(.code(code))
+                    let dedented = dedent(code)
+                    blocks.append(.code(linkifyBareURLs(in: AttributedString(dedented))))
                 }
 
             case "br":
@@ -269,7 +271,7 @@ enum Parse {
     }
 
     /// Detects bare `http`/`https` URLs in text that doesn't already carry a `.link` attribute
-    /// (such as HN user `about` bios).
+    /// (such as HN user `about` bios and `<pre><code>` blocks).
     static func linkifyBareURLs(in text: AttributedString) -> AttributedString {
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
             return text
@@ -296,6 +298,64 @@ enum Parse {
         }
 
         return result
+    }
+
+    /// Strips the common leading indentation shared by all non-empty lines of a `<pre><code>`
+    /// block (typically HN's 2-space code-block trigger) while preserving relative indentation.
+    static func dedent(_ text: String) -> String {
+        let lines = text.components(separatedBy: "\n")
+        let minIndent = lines
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            .map { line in line.prefix(while: { $0 == " " || $0 == "\t" }).count }
+            .min() ?? 0
+
+        guard minIndent > 0 else { return text }
+
+        return lines
+            .map { line in
+                line.count >= minIndent ? String(line.dropFirst(minIndent)) : ""
+            }
+            .joined(separator: "\n")
+    }
+
+    /// Recognizes HN quote paragraphs (`> quote`, `>quote`, `>> nested`, `<i>> italic quote</i>`)
+    /// while leaving comparison operators (`>= 10`, `><`) and bare `>` untouched.
+    static func parseQuote(_ input: AttributedString) -> (AttributedString, Int)? {
+        let chars = input.characters
+        guard chars.first == ">" else { return nil }
+
+        let second = chars.index(after: chars.startIndex)
+        if second < chars.endIndex {
+            let nextChar = chars[second]
+            if nextChar == "=" || nextChar == "<" {
+                return nil
+            }
+        }
+
+        var idx = chars.startIndex
+        var depth = 0
+        while idx < chars.endIndex {
+            if chars[idx] == ">" {
+                depth += 1
+                idx = chars.index(after: idx)
+            } else if chars[idx] == " " {
+                // Allow spaces between nested `> >` markers and after the final `>`.
+                let afterSpaces = chars[idx...].firstIndex(where: { $0 != " " }) ?? chars.endIndex
+                if afterSpaces < chars.endIndex, chars[afterSpaces] == ">" {
+                    idx = afterSpaces
+                } else {
+                    idx = afterSpaces
+                    break
+                }
+            } else {
+                break
+            }
+        }
+
+        guard depth > 0, idx < chars.endIndex else { return nil }
+        let body = trimWhitespace(AttributedString(input[idx..<chars.endIndex]))
+        guard !body.characters.isEmpty else { return nil }
+        return (body, depth)
     }
 
     private static func makeRun(_ string: String, intent: InlinePresentationIntent, link: URL?) -> AttributedString {
@@ -350,7 +410,6 @@ enum Parse {
         }
         appendWhole(element)
 
-        // Trim only leading/trailing newline characters, preserving leading spaces on the first line.
         let lines = buffer.components(separatedBy: .newlines)
         var start = lines.startIndex
         var end = lines.endIndex
@@ -380,14 +439,5 @@ enum Parse {
         }
 
         return AttributedString(input[start..<end])
-    }
-
-    private static func stripLeadingQuoteMarker(_ input: AttributedString) -> AttributedString {
-        guard input.characters.first == ">" else { return input }
-        var start = input.characters.index(after: input.startIndex)
-        if start < input.endIndex, input.characters[start] == " " {
-            start = input.characters.index(after: start)
-        }
-        return AttributedString(input[start..<input.endIndex])
     }
 }

@@ -8,6 +8,12 @@
 import Foundation
 import SwiftUI
 
+struct PollOption: Identifiable, Hashable, Sendable {
+    let id: String
+    let text: String
+    let score: Int?
+}
+
 struct Post: Identifiable, Hashable, Sendable {
     enum Kind: Hashable, Sendable {
         case normal
@@ -41,6 +47,7 @@ struct Post: Identifiable, Hashable, Sendable {
     let commentCount: Int?
     let kind: Kind?
     let comments: [Comment]
+    let pollOptions: [PollOption]
     /// Present when this item is a comment permalink (`item?id=<commentId>`).
     let parentId: String?
     let storyId: String?
@@ -68,6 +75,7 @@ struct Post: Identifiable, Hashable, Sendable {
         commentCount: Int? = nil,
         kind: Kind? = nil,
         comments: [Comment] = [],
+        pollOptions: [PollOption] = [],
         parentId: String? = nil,
         storyId: String? = nil,
         storyTitle: String? = nil,
@@ -93,6 +101,7 @@ struct Post: Identifiable, Hashable, Sendable {
         self.commentCount = commentCount
         self.kind = kind
         self.comments = comments
+        self.pollOptions = pollOptions
         self.parentId = parentId
         self.storyId = storyId
         self.storyTitle = storyTitle
@@ -116,7 +125,7 @@ struct Post: Identifiable, Hashable, Sendable {
     }
 
     var likelyToContainText: Bool {
-        kind != .job && link == nil
+        link == nil
     }
 
     /// Combine a listing post (or ID-only stub) with a freshly fetched item page's full details
@@ -137,6 +146,7 @@ struct Post: Identifiable, Hashable, Sendable {
             commentCount: fetched.commentCount ?? commentCount,
             kind: kind ?? fetched.kind,
             comments: fetched.comments,
+            pollOptions: fetched.pollOptions.isEmpty ? pollOptions : fetched.pollOptions,
             parentId: fetched.parentId ?? parentId,
             storyId: fetched.storyId ?? storyId,
             storyTitle: fetched.storyTitle ?? storyTitle,

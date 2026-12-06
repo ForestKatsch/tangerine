@@ -39,9 +39,13 @@ extension Post {
         let favorite = Parse.favoriteState(in: postContainer)
         let replyHmac = Parse.replyHmac(in: postContainer)
 
-        // Comment permalink pages (`item?id=<commentId>`) put `span.comhead` + `div.comment` inside
-        // `.fatitem` instead of `.titleline` + `div.toptext`.
-        if let comhead = postContainer.first("span.comhead") {
+        // Comment permalink pages (`item?id=<commentId>`) have no `.titleline`; instead they put
+        // `td.default span.comhead` + `div.comment` inside `.fatitem`. Checking `.titleline == nil`
+        // is load-bearing because story pages ALSO contain `<span class="sitebit comhead">` (the
+        // domain badge) and polls contain `<span class="comhead">` on poll options.
+        if postContainer.first(".titleline") == nil,
+           let comhead = postContainer.first("td.default span.comhead")
+        {
             let body = postContainer.first("div.comment > .commtext")
                 ?? postContainer.first("div.comment .commtext")
                 ?? postContainer.first("div.comment")
@@ -70,7 +74,7 @@ extension Post {
         }
 
         let itemURL = API.itemURL(id: postId)
-        let titleLink = postContainer.first(".titleline")?.first("a")
+        let titleLink = postContainer.first(".titleline > a")
         let title = (try? titleLink?.text()).flatMap { $0.isEmpty ? nil : $0 }
         var link = (try? titleLink?.attr("href")).flatMap { URL(string: $0, relativeTo: itemURL)?.absoluteURL }
         if link == itemURL {
@@ -85,6 +89,7 @@ extension Post {
         let commentCount = (try? commentLink?.text()).flatMap(Self.parseCommentCount(from:))
         let kind: Kind = (score == nil && authorId == nil && commentCount == nil && title != nil) ? .job : .normal
         let content = postContainer.first("div.toptext").map(Parse.hnRichText)
+        let pollOptions = parsePollOptions(in: postContainer)
 
         return Post(
             id: postId,
@@ -97,12 +102,30 @@ extension Post {
             commentCount: commentCount,
             kind: kind,
             comments: comments,
+            pollOptions: pollOptions,
             upvoteAuth: vote.auth,
             isUpvoted: vote.isUpvoted,
             favoriteAuth: favorite.auth,
             isFavorited: favorite.isFavorited,
             replyHmac: replyHmac
         )
+    }
+
+    private static func parsePollOptions(in postContainer: Element) -> [PollOption] {
+        guard let optionRows = try? postContainer.select("table tr.athing") else {
+            return []
+        }
+
+        return optionRows.compactMap { row -> PollOption? in
+            let optionId = row.id()
+            guard !optionId.isEmpty,
+                  let text = row.text(of: "td.comment")
+            else {
+                return nil
+            }
+            let score = (try? row.nextElementSibling())?.text(of: ".score").flatMap(Parse.int)
+            return PollOption(id: optionId, text: text, score: score)
+        }
     }
 
     private static func parseCommentCount(from text: String) -> Int? {
@@ -137,7 +160,6 @@ extension Post {
         // / `[flagged]` entries can sit directly inside `div.comment` without a `.commtext` wrapper.
         let commtext = row.first("div.comment > .commtext") ?? row.first("div.comment .commtext")
         let body = commtext ?? row.first("div.comment")
-
         let commentId = row.id()
         let vote = Parse.voteState(in: row, itemId: commentId)
 

@@ -26,26 +26,33 @@ struct HNTextView: View {
             Text(text)
                 .fixedSize(horizontal: false, vertical: true)
 
-        case let .quote(text):
-            HStack(alignment: .top, spacing: .spacingSmall + 3) {
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(.tertiary)
-                    .frame(width: 3)
-                Text(text)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        case let .quote(text, depth):
+            let barCount = min(max(depth, 1), 3)
+            let leadingInset = CGFloat(barCount) * 3 + CGFloat(barCount - 1) * 3 + 8
+            Text(text)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, leadingInset)
+                .overlay(alignment: .leading) {
+                    HStack(spacing: 3) {
+                        ForEach(0 ..< barCount, id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 1.5)
+                                .fill(.tertiary)
+                                .frame(width: 3)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                    .allowsHitTesting(false)
+                }
 
         case let .code(code):
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(code)
-                    .font(.callout.monospaced())
-                    .fixedSize(horizontal: true, vertical: true)
-                    .padding(.horizontal, .spacingMedium)
-                    .padding(.vertical, .spacingSmall + 3)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.fill.quinary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Text(code)
+                .font(.callout.monospaced())
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, .spacingMedium)
+                .padding(.vertical, .spacingSmall + 3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.fill.quinary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
     }
 
@@ -67,6 +74,6 @@ struct HNTextView: View {
 }
 
 #Preview {
-    HNTextView("Hello, world!\n\n[0] https://google.com\n\n> Quoted paragraph here\n\n```\nlet x = 1\n    let y = 2\n```")
+    HNTextView("Hello, world!\n\n[0] https://google.com\n\n> Quoted paragraph here\n\n>> Nested quote\n\n```\n  let x = 1\n    let y = \"a very long line that should wrap naturally inside the code block instead of clipping off the edge\"\n  https://swift.org\n```")
         .padding()
 }

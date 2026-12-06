@@ -66,10 +66,14 @@ private enum HN {
         let authorHTML = author.map { #" by <a href="user?id=\#($0)">\#($0)</a>"# } ?? ""
         let commentHTML = commentsLabel.map { #" | <a href="item?id=\#(id)">\#($0)</a>"# } ?? ""
 
+        let sitebitHTML = href.hasPrefix("http")
+            ? #"<span class="sitebit comhead"> (<a href="from?site=example.com"><span class="sitestr">example.com</span></a>)</span>"#
+            : ""
+
         return """
         <html><body><center><table id="hnmain"><tr id="bigbox"><td>
         <table class="fatitem"><tr class="athing submission" id="\(id)"><td>
-        <span class="titleline"><a href="\(href)">\(title)</a></span>
+        <span class="titleline"><a href="\(href)">\(title)</a>\(sitebitHTML)</span>
         </td></tr><tr><td colspan="2"></td><td class="subtext"><span class="subline">
         \(scoreHTML)\(authorHTML) <span class="age" title="2026-12-05T17:22:31"><a href="item?id=\(id)">1 hour ago</a></span>\(commentHTML)
         </span></td></tr><tr><td colspan="2"></td><td><div class="toptext">\(toptext)</div></td></tr></table>
@@ -305,16 +309,18 @@ struct HNTextParsingTests {
         }
 
         // Block 2: quote marker stripped cleanly
-        if case let .quote(q) = rich.blocks[1] {
+        if case let .quote(q, depth) = rich.blocks[1] {
             #expect(String(q.characters) == "Quoted line here")
+            #expect(depth == 1)
         } else {
             Issue.record("Expected quote block")
         }
 
-        // Block 3: preformatted code keeps leading indentation and literal characters
+        // Block 3: preformatted code dedents shared leading spaces while keeping relative indent
         if case let .code(code) = rich.blocks[2] {
-            #expect(code.hasPrefix("  let a = foo_bar * 2"))
-            #expect(code.contains("let b = [1, 2]"))
+            let text = String(code.characters)
+            #expect(text.hasPrefix("let a = foo_bar * 2"))
+            #expect(text.contains("let b = [1, 2]"))
         } else {
             Issue.record("Expected code block")
         }
@@ -328,6 +334,133 @@ struct HNTextParsingTests {
         } else {
             Issue.record("Expected paragraph block")
         }
+    }
+
+    @Test("Dedents HN 2-space code blocks, preserves relative indent, and linkifies URLs inside code")
+    func dedentsAndLinkifiesCodeBlocks() throws {
+        let html = """
+        <div class="commtext c00">
+          <pre><code>  Location: Portland
+          Technologies:
+            Swift, Rust
+          Resume: https:&#x2F;&#x2F;example.com&#x2F;cv</code></pre>
+        </div>
+        """
+        let doc = try SwiftSoup.parse(html)
+        let rich = Parse.hnRichText(try #require(doc.first("div.commtext")))
+
+        #expect(rich.blocks.count == 1)
+        if case let .code(code) = rich.blocks[0] {
+            let lines = String(code.characters).components(separatedBy: "\n")
+            #expect(lines[0] == "Location: Portland")
+            #expect(lines[1] == "Technologies:")
+            #expect(lines[2] == "  Swift, Rust")
+            #expect(code.runs.compactMap(\.link).contains(URL(string: "https://example.com/cv")!))
+        } else {
+            Issue.record("Expected code block")
+        }
+    }
+
+    @Test("Handles italic quotes, nested quotes, extra spaces, and ignores comparison operators")
+    func handlesQuoteEdgeCases() throws {
+        let html = """
+        <div class="commtext c00">
+          <i>&gt; italic quote</i>
+          <p>&gt;&gt; nested quote</p>
+          <p>&gt;  double spaced</p>
+          <p>&gt;= 100 is not a quote</p>
+          <p>&gt;NoSpaceQuote</p>
+        </div>
+        """
+        let doc = try SwiftSoup.parse(html)
+        let rich = Parse.hnRichText(try #require(doc.first("div.commtext")))
+
+        #expect(rich.blocks.count == 5)
+        if case let .quote(q0, d0) = rich.blocks[0] {
+            #expect(String(q0.characters) == "italic quote")
+            #expect(d0 == 1)
+        } else { Issue.record("Expected italic quote") }
+
+        if case let .quote(q1, d1) = rich.blocks[1] {
+            #expect(String(q1.characters) == "nested quote")
+            #expect(d1 == 2)
+        } else { Issue.record("Expected nested quote") }
+
+        if case let .quote(q2, _) = rich.blocks[2] {
+            #expect(String(q2.characters) == "double spaced")
+        } else { Issue.record("Expected double-spaced quote") }
+
+        if case let .paragraph(p3) = rich.blocks[3] {
+            #expect(String(p3.characters) == ">= 100 is not a quote")
+        } else { Issue.record("Expected >= 100 to stay a paragraph") }
+
+        if case let .quote(q4, _) = rich.blocks[4] {
+            #expect(String(q4.characters) == "NoSpaceQuote")
+        } else { Issue.record("Expected no-space quote") }
+    }
+}
+
+@Suite("Real-World Listing & Poll Edge Cases")
+struct RealWorldEdgeCaseTests {
+    @Test("Parses cursor-based morelink on newest and detects interleaved job posts on news")
+    func parsesMorelinkAndInterleavedJob() throws {
+        let html = HN.listingPage(rows: """
+        <tr class="athing submission" id="101">
+          <td class="title"><span class="titleline"><a href="https://yc.com/job">YC Startup Is Hiring</a><span class="sitebit comhead"> (<a href="from?site=yc.com"><span class="sitestr">yc.com</span></a>)</span></span></td>
+        </tr>
+        <tr><td colspan="2"></td><td class="subtext">
+          <span class="age" title="2026-12-05T17:22:31"><a href="item?id=101">1 hour ago</a></span>
+        </td></tr>
+        <tr><td colspan="2"></td><td class="title"><a href="newest?next=50780176&amp;n=31" class="morelink" rel="next">More</a></td></tr>
+        """)
+
+        let page = try Post.parsePage(
+            fromListingPage: SwiftSoup.parse(html),
+            url: API.ListingType.new.url,
+            listingType: .new
+        )
+
+        #expect(page.posts.count == 1)
+        #expect(page.posts.first?.kind == .job)
+        #expect(page.nextURL == URL(string: "https://news.ycombinator.com/newest?next=50780176&n=31"))
+    }
+
+    @Test("Parses HN poll page without misclassifying option comheads as a comment permalink")
+    func parsesPollPage() throws {
+        let html = """
+        <html><body><center><table id="hnmain"><tr id="bigbox"><td>
+        <table class="fatitem">
+          <tr class="athing submission" id="126809">
+            <td class="title"><span class="titleline"><a href="item?id=126809">Poll: Support polls?</a></span></td>
+          </tr>
+          <tr><td colspan="2"></td><td class="subtext"><span class="subline">
+            <span class="score">47 points</span> by <a href="user?id=pg">pg</a>
+            <span class="age" title="2008-03-01T20:34:12"><a href="item?id=126809">on March 1, 2008</a></span>
+            | <a href="item?id=126809">54&nbsp;comments</a>
+          </span></td></tr>
+          <tr><td colspan="2"></td><td><div class="toptext"></div></td></tr>
+          <tr><td colspan="2"></td><td><table>
+            <tr class="athing" id="126812"><td class="comment"><div>Yes</div></td></tr>
+            <tr><td colspan="2"></td><td class="default"><span class="comhead"><span class="score">179 points</span></span></td></tr>
+            <tr class="athing" id="126810"><td class="comment"><div>No</div></td></tr>
+            <tr><td colspan="2"></td><td class="default"><span class="comhead"><span class="score">73 points</span></span></td></tr>
+          </table></td></tr>
+        </table>
+        <table class="comment-tree"></table>
+        </td></tr></table></center></body></html>
+        """
+
+        let post = try Post.parse(fromPostPage: SwiftSoup.parse(html), postId: "126809")
+
+        #expect(post.kind == .normal)
+        #expect(post.title == "Poll: Support polls?")
+        #expect(post.authorId == "pg")
+        #expect(post.score == 47)
+        #expect(post.pollOptions.count == 2)
+        #expect(post.pollOptions[0].text == "Yes")
+        #expect(post.pollOptions[0].score == 179)
+        #expect(post.pollOptions[1].text == "No")
+        #expect(post.pollOptions[1].score == 73)
     }
 }
 

@@ -89,6 +89,26 @@ struct PostScreen: View {
             HNTextView("Hi! This is just a few phony lines to make it appear as if we're currently loading some text. Don't worry though, it's a placeholder!\n\nAnd another paragraph to make it look longer :) and a link to https://google.com/ to see if that shows up in the placeholder.")
                 .redacted(reason: .placeholder)
         }
+        if !post.pollOptions.isEmpty {
+            VStack(alignment: .leading, spacing: .spacingSmall + 2) {
+                ForEach(post.pollOptions) { option in
+                    HStack(alignment: .firstTextBaseline, spacing: .spacingMedium) {
+                        Text(option.text)
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: .spacingSmall)
+                        if let score = option.score {
+                            Text(score.formatted())
+                                .font(.caption.monospacedDigit().weight(.medium))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, .spacingMedium)
+                    .padding(.vertical, .spacingSmall + 2)
+                    .background(.fill.quinary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+            }
+        }
     }
 
     @ViewBuilder

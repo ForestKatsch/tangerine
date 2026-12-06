@@ -92,7 +92,7 @@ struct ListingView: View {
 
     @ViewBuilder
     var content: some View {
-        let posts = listing.pages.flatMap { $0 }
+        let posts = listing.pages.flatMap(\.posts)
 
         if posts.isEmpty {
             CenteredScrollView {
