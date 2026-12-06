@@ -107,6 +107,7 @@ struct PagedCommentTree: View {
     var horizontalPadding: CGFloat = .spacingHorizontal
     var horizontalSafeAreaInsets: EdgeInsets = .init()
     var maxContentWidth: CGFloat = 740
+    var allowsCommentActions: Bool = true
     var onReply: ((Comment) -> Void)?
     var onEdit: ((Comment) -> Void)?
     var onDelete: ((Comment) -> Void)?
@@ -122,6 +123,7 @@ struct PagedCommentTree: View {
                 horizontalPadding: horizontalPadding,
                 horizontalSafeAreaInsets: horizontalSafeAreaInsets,
                 maxContentWidth: maxContentWidth,
+                allowsCommentActions: allowsCommentActions,
                 selection: $selection,
                 onReply: onReply,
                 onEdit: onEdit,
@@ -140,6 +142,7 @@ private struct PagedCommentPager: View {
     let horizontalPadding: CGFloat
     let horizontalSafeAreaInsets: EdgeInsets
     let maxContentWidth: CGFloat
+    let allowsCommentActions: Bool
     @Binding var selection: [String: Int]
     let onReply: ((Comment) -> Void)?
     let onEdit: ((Comment) -> Void)?
@@ -169,6 +172,7 @@ private struct PagedCommentPager: View {
         horizontalPadding: CGFloat,
         horizontalSafeAreaInsets: EdgeInsets,
         maxContentWidth: CGFloat,
+        allowsCommentActions: Bool,
         selection: Binding<[String: Int]>,
         onReply: ((Comment) -> Void)?,
         onEdit: ((Comment) -> Void)?,
@@ -182,6 +186,7 @@ private struct PagedCommentPager: View {
         self.horizontalPadding = horizontalPadding
         self.horizontalSafeAreaInsets = horizontalSafeAreaInsets
         self.maxContentWidth = maxContentWidth
+        self.allowsCommentActions = allowsCommentActions
         _selection = selection
         self.onReply = onReply
         self.onEdit = onEdit
@@ -231,6 +236,7 @@ private struct PagedCommentPager: View {
                 horizontalPadding: horizontalPadding,
                 horizontalSafeAreaInsets: horizontalSafeAreaInsets,
                 maxContentWidth: maxContentWidth,
+                allowsCommentActions: allowsCommentActions,
                 selection: $selection,
                 onReply: onReply,
                 onEdit: onEdit,
@@ -249,6 +255,7 @@ private struct PagedCommentPager: View {
                             horizontalPadding: horizontalPadding,
                             horizontalSafeAreaInsets: horizontalSafeAreaInsets,
                             maxContentWidth: maxContentWidth,
+                            allowsCommentActions: allowsCommentActions,
                             selection: $selection,
                             onReply: onReply,
                             onEdit: onEdit,
@@ -335,6 +342,7 @@ private struct PagedCommentNode: View {
     let horizontalPadding: CGFloat
     let horizontalSafeAreaInsets: EdgeInsets
     let maxContentWidth: CGFloat
+    let allowsCommentActions: Bool
     @Binding var selection: [String: Int]
     let onReply: ((Comment) -> Void)?
     let onEdit: ((Comment) -> Void)?
@@ -356,6 +364,7 @@ private struct PagedCommentNode: View {
                 onDelete: onDelete.map { delete in { delete(comment) } },
                 onError: onError
             )
+            .allowsHitTesting(allowsCommentActions)
             .padding(.vertical, verticalPadding)
             .padding(.horizontal, horizontalPadding)
             .frame(maxWidth: maxContentWidth, alignment: .leading)
@@ -379,6 +388,7 @@ private struct PagedCommentNode: View {
                     horizontalPadding: horizontalPadding,
                     horizontalSafeAreaInsets: horizontalSafeAreaInsets,
                     maxContentWidth: maxContentWidth,
+                    allowsCommentActions: allowsCommentActions,
                     selection: $selection,
                     onReply: onReply,
                     onEdit: onEdit,
