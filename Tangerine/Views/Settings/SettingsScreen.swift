@@ -32,16 +32,39 @@ struct SettingsPage: View {
 
     var page: Id
 
+    @State
+    private var horizontalSafeInsets = EdgeInsets()
+
     var body: some View {
-        Form {
-            switch page {
-            case .linkPreviews:
-                PreviewSettings()
-            case .comment:
-                CommentSettings()
+        ScrollView {
+            VStack(alignment: .leading, spacing: .spacingLarge) {
+                switch page {
+                case .linkPreviews:
+                    PreviewSettings(horizontalSafeInsets: horizontalSafeInsets)
+                case .comment:
+                    CommentSettings(horizontalSafeInsets: horizontalSafeInsets)
+                }
+            }
+            .padding(.vertical, .spacingMedium)
+        }
+        .ignoresSafeArea(.container, edges: .horizontal)
+        .contentMargins(.leading, horizontalSafeInsets.leading, for: .scrollIndicators)
+        .contentMargins(.trailing, horizontalSafeInsets.trailing, for: .scrollIndicators)
+        .onGeometryChange(for: EdgeInsets.self) { proxy in
+            EdgeInsets(
+                top: 0,
+                leading: proxy.safeAreaInsets.leading,
+                bottom: 0,
+                trailing: proxy.safeAreaInsets.trailing
+            )
+        } action: { newInsets in
+            if horizontalSafeInsets != newInsets {
+                horizontalSafeInsets = newInsets
             }
         }
-        .formStyle(.grouped)
+        #if os(iOS)
+        .background(Color(uiColor: .systemGroupedBackground))
+        #endif
         .navigationTitle(page.label)
     }
 }
@@ -56,10 +79,42 @@ struct SettingsPage: View {
                     }
                 }
             }
-            .frame(minWidth: 480, idealWidth: 520, minHeight: 380)
+            .frame(minWidth: 480, idealWidth: 520, minHeight: 420)
         }
     }
 #endif
+
+/// Native-styled inset grouped card for settings controls inside a plain `ScrollView`, allowing
+/// full-width live demos below it without `Form`/`List` cell interference.
+private struct SettingsGroupCard<Content: View>: View {
+    var horizontalSafeInsets: EdgeInsets
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            content()
+        }
+        .background(cardBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        #if os(macOS)
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(.separator.opacity(0.5), lineWidth: 0.5)
+        }
+        #endif
+        .padding(.horizontal, .spacingHorizontal)
+        .frame(maxWidth: 740, alignment: .leading)
+        .frame(maxWidth: .infinity)
+        .padding(horizontalSafeInsets)
+    }
+
+    private var cardBackground: AnyShapeStyle {
+        #if os(iOS)
+            AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground))
+        #else
+            AnyShapeStyle(.fill.quinary)
+        #endif
+    }
+}
 
 struct CommentSettings: View {
     private static let previewComments: [Comment] = {
@@ -127,6 +182,8 @@ struct CommentSettings: View {
         return [root1, root2]
     }()
 
+    var horizontalSafeInsets: EdgeInsets = .init()
+
     @Default(.commentPalette)
     var commentPalette
 
@@ -137,37 +194,37 @@ struct CommentSettings: View {
     private var previewSelection: [String: Int] = [:]
 
     var body: some View {
-        Section {
-            Picker("comment-mode.label", selection: $commentDisplayMode) {
-                ForEach(CommentDisplayMode.allCases) { mode in
-                    Label(mode.label, systemImage: mode.systemImage)
-                        .tag(mode)
-                }
-            }
-            if commentDisplayMode == .tree {
-                Picker("comment-palette.label", selection: $commentPalette) {
-                    ForEach(CommentPalette.allCases) { palette in
-                        Text(palette.label)
-                            .tag(palette)
+        SettingsGroupCard(horizontalSafeInsets: horizontalSafeInsets) {
+            LabeledContent("comment-mode.label") {
+                Picker("comment-mode.label", selection: $commentDisplayMode) {
+                    ForEach(CommentDisplayMode.allCases) { mode in
+                        Label(mode.label, systemImage: mode.systemImage)
+                            .tag(mode)
                     }
                 }
+                .labelsHidden()
+            }
+            .padding(.horizontal, .spacingHorizontal)
+            .padding(.vertical, 12)
+
+            if commentDisplayMode == .tree {
+                Divider()
+                    .padding(.leading, .spacingHorizontal)
+
+                LabeledContent("comment-palette.label") {
+                    Picker("comment-palette.label", selection: $commentPalette) {
+                        ForEach(CommentPalette.allCases) { palette in
+                            Text(palette.label)
+                                .tag(palette)
+                        }
+                    }
+                    .labelsHidden()
+                }
+                .padding(.horizontal, .spacingHorizontal)
+                .padding(.vertical, 12)
             }
         }
 
-        Section {
-            commentPreview
-                .foregroundStyle(.primary)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-        }
-        #if os(iOS) || os(visionOS)
-        .listSectionMargins(.horizontal, 0)
-        #endif
-    }
-
-    @ViewBuilder
-    private var commentPreview: some View {
         switch commentDisplayMode {
         case .tree:
             CommentTree(
@@ -175,11 +232,15 @@ struct CommentSettings: View {
                 horizontalPadding: .spacingHorizontal
             )
             .allowsHitTesting(false)
+            .frame(maxWidth: 740, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding(horizontalSafeInsets)
         case .paged:
             PagedCommentTree(
                 roots: Self.previewComments,
                 selection: $previewSelection,
                 horizontalPadding: .spacingHorizontal,
+                horizontalSafeAreaInsets: horizontalSafeInsets,
                 allowsCommentActions: false
             )
         }
@@ -187,6 +248,8 @@ struct CommentSettings: View {
 }
 
 struct PreviewSettings: View {
+    var horizontalSafeInsets: EdgeInsets = .init()
+
     @Default(.linkPreviewMode)
     var linkPreviewMode
 
@@ -194,32 +257,43 @@ struct PreviewSettings: View {
     var openInReaderMode
 
     var body: some View {
-        Section {
-            Picker("link-preview-mode.label", selection: $linkPreviewMode) {
-                ForEach(LinkPreviewMode.allCases) { mode in
-                    Text(mode.label)
-                        .tag(mode)
+        SettingsGroupCard(horizontalSafeInsets: horizontalSafeInsets) {
+            LabeledContent("link-preview-mode.label") {
+                Picker("link-preview-mode.label", selection: $linkPreviewMode) {
+                    ForEach(LinkPreviewMode.allCases) { mode in
+                        Text(mode.label)
+                            .tag(mode)
+                    }
                 }
+                .labelsHidden()
             }
+            .padding(.horizontal, .spacingHorizontal)
+            .padding(.vertical, 12)
         }
+
         #if os(iOS)
-        Section {
-            Toggle("safari.reader-mode.label", isOn: $openInReaderMode)
-        } footer: {
+        VStack(alignment: .leading, spacing: .spacingSmall) {
+            SettingsGroupCard(horizontalSafeInsets: horizontalSafeInsets) {
+                Toggle("safari.reader-mode.label", isOn: $openInReaderMode)
+                    .padding(.horizontal, .spacingHorizontal)
+                    .padding(.vertical, 12)
+            }
+
             Text("safari.reader-mode.footer")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, .spacingHorizontal * 2)
+                .frame(maxWidth: 740, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .padding(horizontalSafeInsets)
         }
         #endif
 
-        Section {
-            ProminentExternalLink(URL(string: "https://spacex.com/")!)
-                .allowsHitTesting(false)
-                .padding(.horizontal, .spacingHorizontal)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-        }
-        #if os(iOS) || os(visionOS)
-        .listSectionMargins(.horizontal, 0)
-        #endif
+        ProminentExternalLink(URL(string: "https://spacex.com/")!)
+            .allowsHitTesting(false)
+            .padding(.horizontal, .spacingHorizontal)
+            .frame(maxWidth: 740, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding(horizontalSafeInsets)
     }
 }
