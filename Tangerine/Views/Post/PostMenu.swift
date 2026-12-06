@@ -6,6 +6,9 @@
 //
 
 import SwiftUI
+#if os(iOS)
+    import UIKit
+#endif
 
 struct PostMenu: View {
     var post: Post
@@ -16,6 +19,11 @@ struct PostMenu: View {
         if account.isSignedIn, post.kind != .job {
             let upvoted = account.isUpvoted(itemId: post.id, serverValue: post.isUpvoted)
             Button {
+                let targetUp = !upvoted
+                #if os(iOS)
+                    let generator = UIImpactFeedbackGenerator(style: targetUp ? .medium : .soft)
+                    generator.impactOccurred(intensity: targetUp ? 0.75 : 0.45)
+                #endif
                 Task {
                     try? await account.toggleUpvote(
                         itemId: post.id,

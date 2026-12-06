@@ -20,6 +20,12 @@ struct CommentView: View {
     @State
     private var isVoting = false
 
+    @State
+    private var voteHapticCount = 0
+
+    @State
+    private var lastVoteWasUp = false
+
     private var account: AccountManager { AccountManager.shared }
 
     private var isUpvoted: Bool {
@@ -187,16 +193,25 @@ struct CommentView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .sensoryFeedback(trigger: voteHapticCount) { _, _ in
+            lastVoteWasUp
+                ? .impact(flexibility: .solid, intensity: 0.75)
+                : .impact(flexibility: .soft, intensity: 0.45)
+        }
     }
 
     private func toggleVote() async {
+        let targetUp = !isUpvoted
+        lastVoteWasUp = targetUp
+        voteHapticCount += 1
+
         isVoting = true
         defer { isVoting = false }
 
         do {
             try await account.toggleUpvote(
                 itemId: comment.id,
-                currentlyUpvoted: isUpvoted,
+                currentlyUpvoted: !targetUp,
                 knownAuth: comment.upvoteAuth
             )
         } catch {
