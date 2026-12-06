@@ -7,7 +7,7 @@
 
 import Foundation
 
-final class Comment: Identifiable, Hashable, Sendable {
+struct Comment: Identifiable, Hashable, Sendable {
     let id: String
     let text: String?
     let score: Int?

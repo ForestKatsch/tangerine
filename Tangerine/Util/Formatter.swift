@@ -19,7 +19,7 @@ enum Formatter {
         var num = Float(int)
         var index = 0
 
-        while num > 1000 && index < abbreviations.count - 1 {
+        while num >= 1000 && index < abbreviations.count - 1 {
             index += 1
             num /= 1000
         }
@@ -27,10 +27,14 @@ enum Formatter {
         return String(format: abbreviations[index], num)
     }
 
-    private static let wwwPrefix = try! Regex("^(www[0-9]*\\.)?")
-
-    /// The host without a leading "www.", e.g. "example.com".
+    /// The host without a leading "www." (or "www2.", etc.), e.g. "example.com".
     static func format(urlHost url: URL) -> String {
-        (url.host() ?? "").replacing(wwwPrefix, with: "")
+        let host = url.host() ?? ""
+        if host.lowercased().hasPrefix("www"),
+           let dot = host.firstIndex(of: "."),
+           host[host.index(host.startIndex, offsetBy: 3)..<dot].allSatisfy(\.isNumber) {
+            return String(host[host.index(after: dot)...])
+        }
+        return host
     }
 }

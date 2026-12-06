@@ -12,19 +12,20 @@ import SwiftUI
 /// A link shown as a card with the page's title, description and image, read from its Open
 /// Graph tags.
 struct ProminentExternalLink: View {
-    struct Metadata {
+    struct Metadata: Sendable {
         var title: String
         var description: String?
         var imageUrl: URL?
     }
 
-    enum FetchState {
+    enum FetchState: Sendable {
         case idle
         case fetching
         case done
     }
 
     /// Fetched metadata by URL, so a card that scrolls away and back doesn't fetch again.
+    @MainActor
     private static var cache: [URL: Metadata?] = [:]
 
     @Default(.linkPreviewMode)
@@ -186,7 +187,7 @@ struct ProminentExternalLink: View {
             linkOnly
         } else {
             preview
-                .if(state != .done) { $0.redacted(reason: .placeholder) }
+                .redacted(reason: state == .done ? [] : .placeholder)
         }
     }
 
@@ -207,12 +208,12 @@ struct ProminentExternalLink: View {
         }
         .buttonStyle(.plain)
         .buttonBorderShape(.roundedRectangle(radius: .radius))
-        .onAppear {
+        .task(id: url) {
             if let cached = Self.cache[url] {
                 state = .done
                 metadata = cached
             } else {
-                Task { await fetch() }
+                await fetch()
             }
         }
         .id(url)

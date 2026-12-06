@@ -30,17 +30,18 @@ enum Parse {
         Int(string.trimmingCharacters(in: .whitespacesAndNewlines.union(.letters)))
     }
 
-    private static let dateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        formatter.timeZone = .gmt
-        return formatter
-    }()
+    private static let isoDateStrategy = Date.ISO8601FormatStyle(
+        dateSeparator: .dash,
+        dateTimeSeparator: .standard,
+        timeSeparator: .colon,
+        timeZone: .gmt
+    )
 
-    /// Parses the timestamp in an `.age` element's `title`: an ISO date, then a space and a Unix
-    /// timestamp.
+    /// Parses the timestamp in an `.age` element's `title`: an ISO date, then an optional space
+    /// and a Unix timestamp.
     static func date(fromSubline string: String) -> Date? {
-        dateFormatter.date(from: string.split(separator: " ").first.map(String.init) ?? string)
+        let isoPart = string.split(separator: " ").first.map(String.init) ?? string
+        return try? isoDateStrategy.parse(isoPart)
     }
 
     private static let bareURL = try? NSRegularExpression(

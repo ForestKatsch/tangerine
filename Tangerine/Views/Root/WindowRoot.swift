@@ -11,7 +11,7 @@ import SwiftUI
 /// gets a picker to switch between them; one with a single listing just shows it.
 ///
 /// Adding a tab is adding a case here. `String`-backed so it can key per-feed scene storage.
-enum Feed: String, CaseIterable, Identifiable {
+enum Feed: String, CaseIterable, Identifiable, Sendable {
     /// The front page, on its own.
     case news
     /// Every other listing, behind a picker.
@@ -44,7 +44,7 @@ enum Feed: String, CaseIterable, Identifiable {
 }
 
 /// Which tab is showing. `RawRepresentable` so it survives in `@SceneStorage`.
-enum AppTab: Hashable, RawRepresentable {
+enum AppTab: Hashable, RawRepresentable, Sendable {
     case feed(Feed)
     case account
 

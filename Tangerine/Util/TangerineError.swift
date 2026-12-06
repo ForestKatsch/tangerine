@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-enum ErrorCode: Int {
+enum ErrorCode: Int, Sendable {
     case unspecified = 1000
     case notImplemented
     case otherError
@@ -20,7 +20,7 @@ enum ErrorCode: Int {
     case queryTypeMismatch
 }
 
-enum TangerineError: Error {
+enum TangerineError: Error, Sendable {
     case generic(_ reason: ErrorCode = .unspecified, context: String? = nil)
     case network(_ statusCode: Int? = nil, context: String? = nil)
     case noMoreResults

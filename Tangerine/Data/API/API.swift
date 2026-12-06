@@ -14,7 +14,7 @@ private let l = Logger(category: "API")
 /// Hacker News, scraped from its HTML pages.
 enum API {
     /// `String`-backed so a selected listing can round-trip through `@SceneStorage`.
-    enum ListingType: String, Hashable, Identifiable, CaseIterable {
+    enum ListingType: String, Hashable, Identifiable, CaseIterable, Sendable {
         case news
         case new
         case ask

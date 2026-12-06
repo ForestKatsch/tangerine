@@ -5,22 +5,45 @@
 //  Created by Forest Katsch on 7/13/25.
 //
 
-import SwiftUI
+import Foundation
+import Observation
 
+@MainActor
 @Observable
-class ReadManager {
-    static let shared: ReadManager = .init()
+final class ReadManager {
+    static let shared = ReadManager()
 
-    // Private set of visited IDs for O(1) lookup and insertion
-    private var visitedIds: Set<AnyHashable> = []
+    private static let storageKey = "visitedPostIDs"
+    private static let maxStoredCount = 500
 
-    /// Checks if the item's ID has been visited
-    func hasVisited(_ item: AnyHashable) -> Bool {
-        visitedIds.contains(item)
+    private let defaults: UserDefaults?
+    private var visitedOrder: [String]
+    private var visitedIds: Set<String>
+
+    init(defaults: UserDefaults? = .standard) {
+        self.defaults = defaults
+        let stored = defaults?.stringArray(forKey: Self.storageKey) ?? []
+        self.visitedOrder = stored
+        self.visitedIds = Set(stored)
     }
 
-    /// Marks the item's ID as visited
-    func markVisited(_ item: AnyHashable) {
-        visitedIds.insert(item)
+    func hasVisited(_ post: Post) -> Bool {
+        visitedIds.contains(post.id)
+    }
+
+    func markVisited(_ post: Post) {
+        guard visitedIds.insert(post.id).inserted else {
+            return
+        }
+
+        visitedOrder.append(post.id)
+        if visitedOrder.count > Self.maxStoredCount {
+            let overflow = visitedOrder.count - Self.maxStoredCount
+            let removed = visitedOrder.prefix(overflow)
+            visitedOrder.removeFirst(overflow)
+            visitedIds.subtract(removed)
+        }
+
+        defaults?.set(visitedOrder, forKey: Self.storageKey)
     }
 }

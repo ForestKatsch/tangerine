@@ -8,8 +8,8 @@
 import Foundation
 import SwiftUI
 
-final class Post: Identifiable, Hashable, Sendable {
-    enum Kind {
+struct Post: Identifiable, Hashable, Sendable {
+    enum Kind: Hashable, Sendable {
         case normal
         case job
 

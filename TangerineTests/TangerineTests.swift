@@ -133,8 +133,9 @@ final class PostMergeTests: XCTestCase {
 }
 
 final class ReadManagerTests: XCTestCase {
+    @MainActor
     func testMarksAndReadsByPostIdentity() {
-        let manager = ReadManager()
+        let manager = ReadManager(defaults: nil)
         let post = Post(id: "1", title: "A post")
         // Equal by id, so a post rebuilt by `merge` still counts as the same one.
         let sameIdDifferentFields = Post(id: "1", title: "A post", score: 50)

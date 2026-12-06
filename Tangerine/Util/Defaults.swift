@@ -10,7 +10,7 @@ import SwiftUI
 
 // Stored by raw value: append new cases, never reorder.
 
-enum LinkPreviewMode: Int, Identifiable, Defaults.Serializable, CaseIterable {
+enum LinkPreviewMode: Int, Identifiable, Defaults.Serializable, CaseIterable, Sendable {
     case titleAndImage
     case title
     case linkOnly
@@ -27,7 +27,7 @@ enum LinkPreviewMode: Int, Identifiable, Defaults.Serializable, CaseIterable {
 }
 
 /// The colors of the bars that show how deep a comment is nested.
-enum CommentPalette: Int, Identifiable, Defaults.Serializable, CaseIterable {
+enum CommentPalette: Int, Identifiable, Defaults.Serializable, CaseIterable, Sendable {
     case colorful
     case minimal
 
