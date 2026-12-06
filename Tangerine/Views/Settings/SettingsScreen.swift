@@ -9,7 +9,7 @@ import Defaults
 import SwiftUI
 
 struct SettingsPage: View {
-    enum Id: Int, CaseIterable, Identifiable {
+    enum Id: Int, CaseIterable, Identifiable, Sendable {
         case linkPreviews
         case comment
 
@@ -33,7 +33,7 @@ struct SettingsPage: View {
     var page: Id
 
     var body: some View {
-        List {
+        Form {
             switch page {
             case .linkPreviews:
                 PreviewSettings()
@@ -41,6 +41,7 @@ struct SettingsPage: View {
                 CommentSettings()
             }
         }
+        .formStyle(.grouped)
         .navigationTitle(page.label)
     }
 }
@@ -55,7 +56,7 @@ struct SettingsPage: View {
                     }
                 }
             }
-            .frame(maxWidth: 550, minHeight: 350)
+            .frame(minWidth: 480, idealWidth: 520, minHeight: 380)
         }
     }
 #endif
@@ -82,6 +83,7 @@ struct CommentSettings: View {
             CommentTree([Self.previewComment])
                 .foregroundStyle(.primary)
                 .allowsHitTesting(false)
+                .padding(.vertical, .spacingSmall)
         }
     }
 }
@@ -100,6 +102,7 @@ struct PreviewSettings: View {
             }
             ProminentExternalLink(URL(string: "https://spacex.com/")!)
                 .allowsHitTesting(false)
+                .padding(.vertical, .spacingSmall)
         }
     }
 }

@@ -13,8 +13,24 @@ enum HNDestination: Hashable, Sendable {
     case user(String)
 }
 
+/// Callable environment action for pushing an ``HNDestination`` onto the active detail stack.
+/// Wrapped in a struct rather than a bare closure so `@Entry` doesn't warn about non-comparable
+/// closures invalidating dependent views.
+struct HNNavigationAction: Sendable {
+    private let handler: @MainActor @Sendable (HNDestination) -> Void
+
+    init(_ handler: @escaping @MainActor @Sendable (HNDestination) -> Void) {
+        self.handler = handler
+    }
+
+    @MainActor
+    func callAsFunction(_ destination: HNDestination) {
+        handler(destination)
+    }
+}
+
 extension EnvironmentValues {
-    @Entry var navigateToHN: (@MainActor @Sendable (HNDestination) -> Void)?
+    @Entry var navigateToHN: HNNavigationAction?
 }
 
 #if os(iOS)

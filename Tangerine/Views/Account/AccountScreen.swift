@@ -23,10 +23,13 @@ struct AccountScreen: View {
             }
             Section("settings.label") {
                 ForEach(SettingsPage.Id.allCases) { page in
-                    NavigationLink(page.label, value: page)
+                    NavigationLink(value: page) {
+                        Label(page.label, systemImage: page.systemImage)
+                    }
                 }
             }
         }
+        .formStyle(.grouped)
         .navigationTitle("account.label")
         .navigationDestination(for: SettingsPage.Id.self) { page in
             SettingsPage(page: page)
@@ -35,5 +38,7 @@ struct AccountScreen: View {
 }
 
 #Preview {
-    AccountScreen()
+    NavigationStack {
+        AccountScreen()
+    }
 }

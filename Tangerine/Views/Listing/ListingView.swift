@@ -37,7 +37,7 @@ extension API.ListingType {
         case .jobs: "briefcase"
         }
     }
-    
+
     var label: some View {
         Label(title, systemImage: systemImage)
     }
@@ -78,29 +78,50 @@ struct ListingView: View {
     }
 
     @ViewBuilder
+    private func styledList<Content: View>(_ list: Content) -> some View {
+        #if os(iOS)
+            if selectsFirstPost {
+                list.listStyle(.sidebar)
+            } else {
+                list.listStyle(.plain)
+            }
+        #else
+            list.listStyle(.sidebar)
+        #endif
+    }
+
+    @ViewBuilder
     var content: some View {
         let posts = listing.pages.flatMap { $0 }
 
         if posts.isEmpty {
             CenteredScrollView {
                 if let error = listing.error {
-                    ErrorView(error)
+                    ErrorView(error) {
+                        listing.refetch()
+                    }
                 } else {
                     ProgressView()
                 }
             }
+            .refreshable { await listing.refetch() }
         } else {
-            List(selection: $selection) {
-                ForEach(posts, id: \.id) { post in
-                    PostRow(post: post)
-                        .tag(post)
+            styledList(
+                List(selection: $selection) {
+                    ForEach(posts, id: \.id) { post in
+                        PostRow(post: post)
+                            .tag(post)
+                    }
+                    if listing.hasNextPage || listing.error != nil {
+                        InfiniteEnd(
+                            error: listing.error,
+                            pageCount: listing.pages.count,
+                            next: { await listing.fetchNextPage() },
+                            retry: { Task { await listing.fetchNextPage() } }
+                        )
+                    }
                 }
-                InfiniteEnd(error: listing.error) {
-                    Task { await listing.fetchNextPage() }
-                }
-            }
-            .listStyle(.inset)
-            .scrollIndicators(.hidden)
+            )
             .refreshable { await listing.refetch() }
             .onChange(of: posts.count, initial: true) {
                 if selectsFirstPost, selection == nil, let first = posts.first {
@@ -183,26 +204,42 @@ struct CenteredScrollView<Content: View>: View {
     }
 }
 
-/// The listing's last row: triggers the next page on appear and shows a loading hint or the
+/// The listing's last row: triggers the next page via `.task` and shows a spinner or the
 /// pagination error.
 struct InfiniteEnd: View {
     var error: Error?
-    var next: () -> Void
+    var pageCount: Int
+    var next: () async -> Void
+    var retry: () -> Void
+
+    private var isTerminalEnd: Bool {
+        if case .noMoreResults = error as? TangerineError {
+            return true
+        }
+        return false
+    }
 
     var body: some View {
-        ZStack(alignment: .center) {
+        HStack {
+            Spacer()
             if let error {
-                ErrorView(error)
+                if isTerminalEnd {
+                    Text("error.noMoreResults")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ErrorView(error, retry: retry)
+                }
             } else {
-                Text("loading.generic")
-                    .textCase(.uppercase)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                ProgressView()
+                    .controlSize(.small)
+                    .task(id: pageCount) {
+                        await next()
+                    }
             }
+            Spacer()
         }
-        .padding()
+        .padding(.vertical, .spacingMedium)
         .listRowSeparator(.hidden)
-        .frame(maxWidth: .infinity)
-        .onAppear(perform: next)
     }
 }

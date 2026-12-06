@@ -92,6 +92,9 @@ struct WindowRoot: View {
                 }
             }
         }
+        #if os(iOS)
+        .tabBarMinimizeBehavior(.onScrollDown)
+        #endif
     }
 }
 
@@ -159,9 +162,9 @@ struct ListingScreen: View {
                             }
                         }
                 }
-                .environment(\.navigateToHN) { destination in
+                .environment(\.navigateToHN, HNNavigationAction { destination in
                     detailPath.append(destination)
-                }
+                })
                 .handleInAppLinks()
             } else {
                 ContentUnavailableView("listing.post.none", systemImage: "newspaper")

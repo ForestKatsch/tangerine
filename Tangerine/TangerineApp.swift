@@ -22,8 +22,8 @@ struct TangerineApp: App {
             WindowRoot()
                 .queryClient(queryClient)
         }
-        #if !os(tvOS)
-        .windowResizability(.contentSize)
+        #if os(macOS) || os(visionOS)
+        .defaultSize(width: 1024, height: 720)
         #endif
 
         #if os(macOS)

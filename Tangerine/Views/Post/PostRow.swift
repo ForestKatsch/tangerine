@@ -12,10 +12,12 @@ struct PostRow: View {
 
     /// An icon and a short value, like the score or comment count.
     private func stat(_ systemImage: String, _ value: String, imageScale: Image.Scale = .medium) -> some View {
-        HStack(spacing: .spacingSmall) {
+        HStack(spacing: 4) {
             Image(systemName: systemImage)
                 .imageScale(imageScale)
             Text(value)
+                .monospacedDigit()
+                .lineLimit(1)
         }
     }
 
@@ -44,6 +46,7 @@ struct PostRow: View {
     var postedDate: some View {
         if let date = post.postedDate {
             Text(date.formatted(.relative(presentation: .named)))
+                .lineLimit(1)
         }
     }
 
@@ -51,6 +54,7 @@ struct PostRow: View {
     var host: some View {
         if let url = post.link {
             Text(Formatter.format(urlHost: url))
+                .lineLimit(1)
         }
     }
 
@@ -65,15 +69,15 @@ struct PostRow: View {
                 postedDate
             }
         } else {
-            HStack {
+            HStack(spacing: .spacingSmall) {
                 host
-                Spacer()
+                Spacer(minLength: .spacingSmall)
                 postedDate
             }
             HStack(spacing: .spacingMedium) {
                 score
                 author
-                Spacer()
+                Spacer(minLength: .spacingSmall)
                 commentCount
             }
         }
@@ -81,19 +85,18 @@ struct PostRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: .spacingSmall) {
-            // Title should NEVER be missing, so if it's empty, that's fine.
             Text(post.title ?? "")
                 .font(.headline.weight(.medium))
-                .lineLimit(2)
+                .lineLimit(3)
             info
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
-        // Dim visited posts with opacity rather than a conditional `.foregroundStyle`: a
-        // conditional modifier changes the row's identity (so SwiftUI replaces the row instead of
-        // restyling it), and an explicit foreground style would stop the list from recoloring the
-        // row's text when it's selected.
-        .opacity(ReadManager.shared.hasVisited(post) ? 0.55 : 1)
+        .padding(.vertical, 2)
+        // Dim visited posts via opacity rather than a conditional `.foregroundStyle`: a
+        // conditional modifier changes identity, and an explicit foreground style prevents the
+        // list from recoloring text when selected.
+        .opacity(ReadManager.shared.hasVisited(post) ? 0.65 : 1)
         .contextMenu {
             PostMenu(post: post)
         }
@@ -101,5 +104,8 @@ struct PostRow: View {
 }
 
 #Preview {
-    PostRow(post: .placeholder)
+    List {
+        PostRow(post: .placeholder)
+    }
+    .listStyle(.plain)
 }

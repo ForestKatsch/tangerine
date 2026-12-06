@@ -7,32 +7,28 @@
 
 import SwiftUI
 
-/// A post's score, on an upvote button that stays disabled until voting is implemented.
+/// A post's score pill shown in the post byline.
 struct PostScoreView: View {
     var post: Post
 
-    var button: some View {
-        Button {} label: {
-            Label((post.score ?? 0).formatted(), systemImage: "arrowtriangle.up")
-                .fixedSize()
-            #if os(iOS)
-                .padding(.horizontal, .spacingSmall)
-                .frame(minHeight: 32)
-            #endif
-        }
-        #if !os(visionOS)
-        .buttonStyle(.glass)
-        #endif
-        .disabled(true)
-    }
-
     var body: some View {
-        #if os(iOS) || os(macOS)
-            GlassEffectContainer {
-                button
-            }
-        #else
-            button
-        #endif
+        Label {
+            Text((post.score ?? 0).formatted())
+                .monospacedDigit()
+        } icon: {
+            Image(systemName: "arrowtriangle.up.fill")
+                .imageScale(.small)
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, .spacingMedium)
+        .padding(.vertical, .spacingSmall)
+        .background(.fill.quinary, in: Capsule())
+        .fixedSize()
     }
+}
+
+#Preview {
+    PostScoreView(post: .placeholder)
+        .padding()
 }
