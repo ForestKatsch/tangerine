@@ -12,11 +12,13 @@ struct Post: Identifiable, Hashable, Sendable {
     enum Kind: Hashable, Sendable {
         case normal
         case job
+        case comment
 
         var name: LocalizedStringKey {
             switch self {
             case .normal: "post.kind.normal"
             case .job: "post.kind.job"
+            case .comment: "post.kind.comment"
             }
         }
 
@@ -24,6 +26,7 @@ struct Post: Identifiable, Hashable, Sendable {
             switch self {
             case .normal: "link"
             case .job: "briefcase.fill"
+            case .comment: "text.bubble"
             }
         }
     }
@@ -31,29 +34,57 @@ struct Post: Identifiable, Hashable, Sendable {
     let id: String
     let title: String?
     let link: URL?
-    let text: String?
+    let content: HNText?
     let score: Int?
     let authorId: String?
     let postedDate: Date?
     let commentCount: Int?
     let kind: Kind?
     let comments: [Comment]
+    /// Present when this item is a comment permalink (`item?id=<commentId>`).
+    let parentId: String?
+    let storyId: String?
+    let storyTitle: String?
+
+    var text: String? {
+        content?.plainText
+    }
 
     init(
-        id: String, title: String? = nil, link: URL? = nil, text: String? = nil, score: Int? = nil,
-        authorId: String? = nil, postedDate: Date? = nil, commentCount: Int? = nil,
-        kind: Kind? = nil, comments: [Comment] = []
+        id: String,
+        title: String? = nil,
+        link: URL? = nil,
+        text: String? = nil,
+        content: HNText? = nil,
+        score: Int? = nil,
+        authorId: String? = nil,
+        postedDate: Date? = nil,
+        commentCount: Int? = nil,
+        kind: Kind? = nil,
+        comments: [Comment] = [],
+        parentId: String? = nil,
+        storyId: String? = nil,
+        storyTitle: String? = nil
     ) {
         self.id = id
         self.title = title
         self.link = link
-        self.text = text
+        if let content, !content.isEmpty {
+            self.content = content
+        } else if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            self.content = HNText(text)
+        } else {
+            self.content = nil
+        }
         self.score = score
         self.authorId = authorId
         self.postedDate = postedDate
         self.commentCount = commentCount
         self.kind = kind
         self.comments = comments
+        self.parentId = parentId
+        self.storyId = storyId
+        self.storyTitle = storyTitle
     }
 
     func hash(into hasher: inout Hasher) {
@@ -72,17 +103,27 @@ struct Post: Identifiable, Hashable, Sendable {
         kind != .job && link == nil
     }
 
-    /// Combine the listing post (identity, title, score) with a freshly fetched post's body and
-    /// comments. Returns a new immutable `Post`; `self` is returned unchanged if the ids differ.
+    /// Combine a listing post (or ID-only stub) with a freshly fetched item page's full details
+    /// and comments. Returns `self` unchanged if the ids differ.
     func merge(from fetched: Post) -> Post {
         guard fetched == self else {
             return self
         }
 
         return Post(
-            id: id, title: title, link: link, text: fetched.text, score: score,
-            authorId: authorId, postedDate: postedDate, commentCount: commentCount,
-            kind: kind, comments: fetched.comments
+            id: id,
+            title: fetched.title ?? title,
+            link: fetched.link ?? link,
+            content: fetched.content ?? content,
+            score: fetched.score ?? score,
+            authorId: fetched.authorId ?? authorId,
+            postedDate: fetched.postedDate ?? postedDate,
+            commentCount: fetched.commentCount ?? commentCount,
+            kind: kind ?? fetched.kind,
+            comments: fetched.comments,
+            parentId: fetched.parentId ?? parentId,
+            storyId: fetched.storyId ?? storyId,
+            storyTitle: fetched.storyTitle ?? storyTitle
         )
     }
 

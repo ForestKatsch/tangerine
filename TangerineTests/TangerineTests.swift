@@ -5,86 +5,162 @@
 //  Created by Forest Katsch on 9/14/23.
 //
 
+import Foundation
 import SwiftSoup
-import XCTest
+import Testing
 @testable import Tangerine
 
-/// Fixtures mirroring the shape of a Hacker News item page, trimmed to the parts the parser
-/// actually reads. Captured from live HN markup — notably, HN omits `<tbody>` entirely and leaves
-/// the HTML parser to imply it, which is load-bearing for how the comment tree is matched.
+/// Fixtures mirroring the shape of live Hacker News pages, trimmed to the parts the parser
+/// actually reads. Notably, HN omits `<tbody>` entirely (leaving the HTML parser to imply it) and
+/// dropped `class="hnuser"` from user links in favor of `<a href="user?id=...">`.
 private enum HN {
-    /// One comment row. `indent` is what HN uses instead of nesting the markup.
-    static func comment(id: String, indent: Int, author: String, text: String) -> String {
-        """
+    static func comment(
+        id: String,
+        indent: Int,
+        author: String? = "alice",
+        useLegacyUserClass: Bool = false,
+        text: String,
+        commtextClass: String? = "commtext c00"
+    ) -> String {
+        let userLink: String = if let author {
+            if useLegacyUserClass {
+                #"<a href="user?id=\#(author)" class="hnuser">\#(author)</a>"#
+            } else {
+                #"<a href="user?id=\#(author)">\#(author)</a>"#
+            }
+        } else {
+            ""
+        }
+
+        let body: String = if let commtextClass {
+            #"<div class="\#(commtextClass)">\#(text)</div><div class="reply"><p><a href="reply?id=\#(id)">reply</a></div>"#
+        } else {
+            text
+        }
+
+        return """
         <tr class="athing comtr" id="\(id)"><td><table border="0"><tr>
         <td class="ind" indent="\(indent)"><img src="s.gif" height="1" width="0"></td>
         <td valign="top" class="votelinks"><center></center></td>
         <td class="default">
         <div><span class="comhead">
-        <a href="user?id=\(author)" class="hnuser">\(author)</a>
+        \(userLink)
         <span class="age" title="2026-09-19T18:44:12"><a href="item?id=\(id)">1 hour ago</a></span>
         </span></div><br>
-        <div class="comment"><div class="commtext c00">\(text)</div></div>
+        <div class="comment">\(body)</div>
         </td></tr></table></td></tr>
         """
     }
 
-    /// A whole item page. `commentTree` is dropped in verbatim so a test can supply a populated
-    /// tree, an empty one, or nothing at all.
-    static func itemPage(commentTree: String) -> String {
+    static func itemPage(
+        id: String = "1",
+        title: String = "Example post",
+        href: String = "https://example.com/",
+        author: String? = "alice",
+        score: Int? = 42,
+        commentsLabel: String? = "2\u{00A0}comments",
+        toptext: String = "",
+        commentTree: String
+    ) -> String {
+        let scoreHTML = score.map { #"<span class="score" id="score_\#(id)">\#($0) points</span>"# } ?? ""
+        let authorHTML = author.map { #" by <a href="user?id=\#($0)">\#($0)</a>"# } ?? ""
+        let commentHTML = commentsLabel.map { #" | <a href="item?id=\#(id)">\#($0)</a>"# } ?? ""
+
+        return """
+        <html><body><center><table id="hnmain"><tr id="bigbox"><td>
+        <table class="fatitem"><tr class="athing submission" id="\(id)"><td>
+        <span class="titleline"><a href="\(href)">\(title)</a></span>
+        </td></tr><tr><td colspan="2"></td><td class="subtext"><span class="subline">
+        \(scoreHTML)\(authorHTML) <span class="age" title="2026-12-05T17:22:31"><a href="item?id=\(id)">1 hour ago</a></span>\(commentHTML)
+        </span></td></tr><tr><td colspan="2"></td><td><div class="toptext">\(toptext)</div></td></tr></table>
+        \(commentTree)
+        </td></tr></table></center></body></html>
         """
-        <html><body><center><table id="hnmain"><tr><td>
-        <table class="fatitem"><tr class="athing" id="1"><td>
-        <span class="titleline"><a href="https://example.com/">Example post</a></span>
+    }
+
+    static func commentItemPage(
+        id: String,
+        author: String,
+        parentId: String,
+        storyId: String,
+        storyTitle: String,
+        text: String,
+        commentTree: String = #"<table border="0" class="comment-tree"></table>"#
+    ) -> String {
+        """
+        <html><body><center><table id="hnmain"><tr id="bigbox"><td>
+        <table class="fatitem"><tr class="athing" id="\(id)">
+        <td class="ind"></td><td class="default">
+        <div><span class="comhead">
+        <a href="user?id=\(author)">\(author)</a>
+        <span class="age" title="2026-12-06T01:04:39"><a href="item?id=\(id)">16 minutes ago</a></span>
+        <span class="navs"> | <a href="item?id=\(parentId)">parent</a><span class="onstory"> | on: <a href="item?id=\(storyId)">\(storyTitle)</a></span></span>
+        </span></div><br>
+        <div class="comment"><div class="commtext c00">\(text)</div></div>
         </td></tr></table>
         \(commentTree)
         </td></tr></table></center></body></html>
         """
     }
+
+    static func listingPage(rows: String) -> String {
+        """
+        <html><body><center><table id="hnmain">
+        <tr id="bigbox"><td><table>\(rows)</table></td></tr>
+        </table></center></body></html>
+        """
+    }
 }
 
-final class PostParsingTests: XCTestCase {
-    private func parsePost(_ html: String) throws -> Post {
-        try Post.parse(fromPostPage: SwiftSoup.parse(html), postId: "1")
+@Suite("Post Parsing")
+struct PostParsingTests {
+    private func parsePost(_ html: String, id: String = "1") throws -> Post {
+        try Post.parse(fromPostPage: SwiftSoup.parse(html), postId: id)
     }
 
-    func testParsesFlatCommentsIntoATree() throws {
+    @Test("Parses flat comments into a tree and reads bare user links")
+    func parsesFlatCommentsIntoATree() throws {
         let tree = """
         <table border="0" class="comment-tree">
         \(HN.comment(id: "10", indent: 0, author: "alice", text: "Top level"))
-        \(HN.comment(id: "11", indent: 1, author: "bob", text: "A reply"))
+        \(HN.comment(id: "11", indent: 1, author: "bob", useLegacyUserClass: true, text: "A reply"))
         \(HN.comment(id: "12", indent: 0, author: "carol", text: "Another top level"))
         </table>
         """
 
         let post = try parsePost(HN.itemPage(commentTree: tree))
 
-        XCTAssertEqual(post.comments.count, 2, "two top-level comments, the reply nested under the first")
-        XCTAssertEqual(post.comments.first?.authorId, "alice")
-        XCTAssertEqual(post.comments.first?.text, "Top level")
-        XCTAssertEqual(post.comments.first?.children.count, 1)
-        XCTAssertEqual(post.comments.first?.children.first?.authorId, "bob")
-        XCTAssertEqual(post.comments.last?.authorId, "carol")
-        XCTAssertTrue(post.comments.last?.children.isEmpty ?? false)
+        #expect(post.title == "Example post")
+        #expect(post.link == URL(string: "https://example.com/"))
+        #expect(post.authorId == "alice")
+        #expect(post.score == 42)
+        #expect(post.commentCount == 2)
+        #expect(post.comments.count == 2)
+        #expect(post.comments.first?.authorId == "alice")
+        #expect(post.comments.first?.text == "Top level")
+        #expect(post.comments.first?.children.count == 1)
+        #expect(post.comments.first?.children.first?.authorId == "bob")
+        #expect(post.comments.last?.authorId == "carol")
+        #expect(post.comments.last?.children.isEmpty == true)
     }
 
-    /// HN sends a bare `<table class="comment-tree"></table>` for a post nobody has replied to —
-    /// every job posting, for one. With no rows the HTML parser never implies a `<tbody>`, so
-    /// matching the tree by its `tbody` would mistake this for a broken page.
-    func testEmptyCommentTreeParsesAsZeroComments() throws {
+    @Test("Empty comment tree parses as zero comments")
+    func emptyCommentTreeParsesAsZeroComments() throws {
         let post = try parsePost(HN.itemPage(commentTree: #"<table border="0" class="comment-tree"></table>"#))
 
-        XCTAssertTrue(post.comments.isEmpty)
+        #expect(post.comments.isEmpty)
+        #expect(post.content == nil)
     }
 
-    /// The counterpart: no tree at all means the page wasn't what we expected. Returning an empty
-    /// post here would be indistinguishable from the case above, which is how a failed load used
-    /// to surface in the UI as "No comments".
-    func testMissingCommentTreeThrows() {
-        XCTAssertThrowsError(try parsePost(HN.itemPage(commentTree: "")))
+    @Test("Missing comment tree throws parse error")
+    func missingCommentTreeThrows() {
+        #expect(throws: Error.self) {
+            try parsePost(HN.itemPage(commentTree: ""))
+        }
     }
 
-    func testDeeplyNestedRepliesUnwindToTheRightParent() throws {
+    @Test("Deeply nested replies unwind to the right parent")
+    func deeplyNestedRepliesUnwindToTheRightParent() throws {
         let tree = """
         <table border="0" class="comment-tree">
         \(HN.comment(id: "20", indent: 0, author: "a", text: "root"))
@@ -96,56 +172,227 @@ final class PostParsingTests: XCTestCase {
 
         let post = try parsePost(HN.itemPage(commentTree: tree))
 
-        XCTAssertEqual(post.comments.count, 1)
-        let root = try XCTUnwrap(post.comments.first)
-        XCTAssertEqual(root.children.count, 2, "'child' and 'back up one' are both replies to the root")
-        XCTAssertEqual(root.children.first?.children.first?.authorId, "c")
-        XCTAssertEqual(root.children.last?.authorId, "d")
+        #expect(post.comments.count == 1)
+        let root = try #require(post.comments.first)
+        #expect(root.children.count == 2)
+        #expect(root.children.first?.children.first?.authorId == "c")
+        #expect(root.children.last?.authorId == "d")
+    }
+
+    @Test("Deleted or flagged comments without .commtext still parse cleanly")
+    func deletedCommentsParseWithoutErrorText() throws {
+        let tree = """
+        <table border="0" class="comment-tree">
+        \(HN.comment(id: "30", indent: 0, author: nil, text: "[deleted]", commtextClass: nil))
+        \(HN.comment(id: "31", indent: 0, author: "dan", text: "[flagged]", commtextClass: "commtext c5A"))
+        </table>
+        """
+
+        let post = try parsePost(HN.itemPage(commentTree: tree))
+
+        #expect(post.comments.count == 2)
+        #expect(post.comments[0].authorId == nil)
+        #expect(post.comments[0].text == "[deleted]")
+        #expect(post.comments[1].authorId == "dan")
+        #expect(post.comments[1].text == "[flagged]")
+        #expect((post.comments[1].score ?? 0) < 0)
+    }
+
+    @Test("Parses Ask HN text post body and clears self-referential link")
+    func parsesAskHNTextPost() throws {
+        let html = HN.itemPage(
+            id: "99",
+            title: "Ask HN: Favorite tools?",
+            href: "item?id=99",
+            author: "helaoban",
+            score: 51,
+            commentsLabel: "30\u{00A0}comments",
+            toptext: "First paragraph.<p>Second <i>italic</i> paragraph.",
+            commentTree: #"<table border="0" class="comment-tree"></table>"#
+        )
+
+        let post = try parsePost(html, id: "99")
+
+        #expect(post.title == "Ask HN: Favorite tools?")
+        #expect(post.link == nil)
+        #expect(post.authorId == "helaoban")
+        #expect(post.commentCount == 30)
+        #expect(post.content?.blocks.count == 2)
+        #expect(post.text == "First paragraph.\n\nSecond italic paragraph.")
+    }
+
+    @Test("Parses comment permalink item pages")
+    func parsesCommentPermalinkPage() throws {
+        let html = HN.commentItemPage(
+            id: "50779783",
+            author: "mr_roboto",
+            parentId: "50779419",
+            storyId: "50779419",
+            storyTitle: "The bitter lesson for agent memory",
+            text: "First para.<p>Second para.",
+            commentTree: """
+            <table border="0" class="comment-tree">
+            \(HN.comment(id: "50779854", indent: 0, author: "stavros", text: "Nice point!"))
+            </table>
+            """
+        )
+
+        let post = try parsePost(html, id: "50779783")
+
+        #expect(post.kind == .comment)
+        #expect(post.authorId == "mr_roboto")
+        #expect(post.parentId == "50779419")
+        #expect(post.storyId == "50779419")
+        #expect(post.storyTitle == "The bitter lesson for agent memory")
+        #expect(post.text == "First para.\n\nSecond para.")
+        #expect(post.comments.count == 1)
+        #expect(post.comments.first?.authorId == "stavros")
+    }
+
+    @Test("Parses listing posts with bare user links and nbsp comment counts")
+    func parsesListingPage() throws {
+        let html = HN.listingPage(rows: """
+        <tr class="athing submission" id="50775641">
+          <td class="title"><span class="titleline"><a href="https://anthropic.com/news">Joint statement</a></span></td>
+        </tr>
+        <tr><td colspan="2"></td><td class="subtext"><span class="subline">
+          <span class="score">874 points</span> by <a href="user?id=aghuang">aghuang</a>
+          <span class="age" title="2026-12-05T17:22:31"><a href="item?id=50775641">7 hours ago</a></span>
+          | <a href="item?id=50775641">646&nbsp;comments</a>
+        </span></td></tr>
+        """)
+
+        let posts = try Post.parse(fromListingPage: SwiftSoup.parse(html), url: API.ListingType.news.url, listingType: .news)
+
+        #expect(posts.count == 1)
+        let first = try #require(posts.first)
+        #expect(first.id == "50775641")
+        #expect(first.authorId == "aghuang")
+        #expect(first.score == 874)
+        #expect(first.commentCount == 646)
     }
 }
 
-final class PostMergeTests: XCTestCase {
+@Suite("HN Rich Text Parsing")
+struct HNTextParsingTests {
+    @Test("Preserves code blocks, links, italics, quotes, and literal underscores")
+    func parsesComplexHNHTML() throws {
+        let html = """
+        <div class="commtext c00">
+          Use foo_bar_baz with <a href="https://example.com/a(b)">https://example.com/a(b)</a> and <i>emphasis</i>.
+          <p>&gt; Quoted line here</p>
+          <pre><code>  let a = foo_bar * 2
+          let b = [1, 2]</code></pre>
+          <p>See <a href="item?id=12345">this thread</a> or https://swift.org</p>
+          <div class="reply"><p><a href="reply?id=1">reply</a></p></div>
+        </div>
+        """
+        let doc = try SwiftSoup.parse(html)
+        let element = try #require(doc.first("div.commtext"))
+        let rich = Parse.hnRichText(element)
+
+        #expect(rich.blocks.count == 4)
+
+        // Paragraph 1: literal underscores preserved, link & italics attached
+        if case let .paragraph(p1) = rich.blocks[0] {
+            #expect(String(p1.characters).contains("foo_bar_baz"))
+            let linkRuns = p1.runs.compactMap(\.link)
+            #expect(linkRuns.contains(URL(string: "https://example.com/a(b)")!))
+            let italicRuns = p1.runs.filter { $0.inlinePresentationIntent?.contains(.emphasized) == true }
+            #expect(!italicRuns.isEmpty)
+        } else {
+            Issue.record("Expected paragraph block")
+        }
+
+        // Block 2: quote marker stripped cleanly
+        if case let .quote(q) = rich.blocks[1] {
+            #expect(String(q.characters) == "Quoted line here")
+        } else {
+            Issue.record("Expected quote block")
+        }
+
+        // Block 3: preformatted code keeps leading indentation and literal characters
+        if case let .code(code) = rich.blocks[2] {
+            #expect(code.hasPrefix("  let a = foo_bar * 2"))
+            #expect(code.contains("let b = [1, 2]"))
+        } else {
+            Issue.record("Expected code block")
+        }
+
+        // Block 4: relative HN link resolved + bare URL linkified; reply div omitted
+        if case let .paragraph(p4) = rich.blocks[3] {
+            let links = p4.runs.compactMap(\.link)
+            #expect(links.contains(URL(string: "https://news.ycombinator.com/item?id=12345")!))
+            #expect(links.contains(URL(string: "https://swift.org")!))
+            #expect(!String(p4.characters).contains("reply"))
+        } else {
+            Issue.record("Expected paragraph block")
+        }
+    }
+}
+
+@Suite("Post Merge")
+struct PostMergeTests {
     private let listing = Post(
         id: "1", title: "From the listing", link: URL(string: "https://example.com/"),
         score: 100, authorId: "alice", commentCount: 2, kind: .normal
     )
 
-    func testMergeKeepsListingMetadataAndTakesFetchedBody() {
+    @Test("Merge keeps listing metadata and adopts fetched body and refreshed counts")
+    func mergeKeepsListingMetadataAndTakesFetchedBody() {
         let fetched = Post(
-            id: "1", title: nil, text: "Body text",
+            id: "1", title: nil, text: "Body text", score: 125, commentCount: 5,
             comments: [Comment(id: "10", text: "Hi", authorId: "bob", indent: 0)]
         )
 
         let merged = listing.merge(from: fetched)
 
-        XCTAssertEqual(merged.title, "From the listing", "the item page doesn't re-parse the title")
-        XCTAssertEqual(merged.score, 100)
-        XCTAssertEqual(merged.commentCount, 2)
-        XCTAssertEqual(merged.text, "Body text")
-        XCTAssertEqual(merged.comments.count, 1)
+        #expect(merged.title == "From the listing")
+        #expect(merged.score == 125)
+        #expect(merged.commentCount == 5)
+        #expect(merged.text == "Body text")
+        #expect(merged.comments.count == 1)
     }
 
-    func testMergeIgnoresADifferentPost() {
+    @Test("Merge populates an ID-only stub from a fetched post")
+    func mergePopulatesStub() {
+        let stub = Post(id: "1")
+        let fetched = Post(
+            id: "1", title: "Fetched title", link: URL(string: "https://example.com/"),
+            score: 50, authorId: "alice", commentCount: 3, kind: .normal
+        )
+
+        let merged = stub.merge(from: fetched)
+
+        #expect(merged.title == "Fetched title")
+        #expect(merged.authorId == "alice")
+        #expect(merged.score == 50)
+    }
+
+    @Test("Merge ignores a different post")
+    func mergeIgnoresADifferentPost() {
         let other = Post(id: "999", text: "Wrong post", comments: [])
 
-        XCTAssertEqual(listing.merge(from: other).text, nil)
+        #expect(listing.merge(from: other).text == nil)
     }
 }
 
-final class ReadManagerTests: XCTestCase {
+@Suite("ReadManager")
+struct ReadManagerTests {
+    @Test("Marks and reads by post identity")
     @MainActor
-    func testMarksAndReadsByPostIdentity() {
+    func marksAndReadsByPostIdentity() {
         let manager = ReadManager(defaults: nil)
         let post = Post(id: "1", title: "A post")
         // Equal by id, so a post rebuilt by `merge` still counts as the same one.
         let sameIdDifferentFields = Post(id: "1", title: "A post", score: 50)
 
-        XCTAssertFalse(manager.hasVisited(post))
+        #expect(!manager.hasVisited(post))
 
         manager.markVisited(post)
 
-        XCTAssertTrue(manager.hasVisited(post))
-        XCTAssertTrue(manager.hasVisited(sameIdDifferentFields))
-        XCTAssertFalse(manager.hasVisited(Post(id: "2", title: "Another")))
+        #expect(manager.hasVisited(post))
+        #expect(manager.hasVisited(sameIdDifferentFields))
+        #expect(!manager.hasVisited(Post(id: "2", title: "Another")))
     }
 }

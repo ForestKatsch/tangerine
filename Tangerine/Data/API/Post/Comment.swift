@@ -9,7 +9,7 @@ import Foundation
 
 struct Comment: Identifiable, Hashable, Sendable {
     let id: String
-    let text: String?
+    let content: HNText?
     let score: Int?
     let authorId: String?
     let postedDate: Date?
@@ -18,13 +18,28 @@ struct Comment: Identifiable, Hashable, Sendable {
     let indent: Int
     let children: [Comment]
 
+    var text: String? {
+        content?.plainText
+    }
+
     init(
-        id: String, text: String? = nil, score: Int? = nil,
-        authorId: String? = nil, postedDate: Date? = nil,
-        indent: Int = 0, children: [Comment] = []
+        id: String,
+        text: String? = nil,
+        content: HNText? = nil,
+        score: Int? = nil,
+        authorId: String? = nil,
+        postedDate: Date? = nil,
+        indent: Int = 0,
+        children: [Comment] = []
     ) {
         self.id = id
-        self.text = text
+        if let content, !content.isEmpty {
+            self.content = content
+        } else if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            self.content = HNText(text)
+        } else {
+            self.content = nil
+        }
         self.score = score
         self.authorId = authorId
         self.postedDate = postedDate
@@ -42,8 +57,13 @@ struct Comment: Identifiable, Hashable, Sendable {
 
     func with(children: [Comment]) -> Comment {
         Comment(
-            id: id, text: text, score: score, authorId: authorId, postedDate: postedDate,
-            indent: indent, children: children
+            id: id,
+            content: content,
+            score: score,
+            authorId: authorId,
+            postedDate: postedDate,
+            indent: indent,
+            children: children
         )
     }
 

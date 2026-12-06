@@ -438,6 +438,16 @@
         }
       }
     },
+    "post.comment.deleted" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[deleted]"
+          }
+        }
+      }
+    },
     "post.comment.more" : {
       "localizations" : {
         "en" : {
@@ -454,6 +464,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No comments"
+          }
+        }
+      }
+    },
+    "post.kind.comment" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment"
           }
         }
       }

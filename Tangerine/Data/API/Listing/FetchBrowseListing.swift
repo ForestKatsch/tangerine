@@ -78,7 +78,7 @@ extension Post {
             title: title,
             link: link,
             score: footer.text(of: ".score").flatMap(Parse.int),
-            authorId: footer.text(of: ".hnuser"),
+            authorId: footer.hnUser(),
             postedDate: footer.attr("title", of: ".age").flatMap(Parse.date(fromSubline:)),
             commentCount: (try? commentLink?.text()).flatMap(commentCount(from:)),
             kind: kind

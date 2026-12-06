@@ -55,10 +55,10 @@ struct PostScreen: View {
         if let url = post.link {
             ProminentExternalLink(url)
         }
-        if let text = post.text {
-            HNTextView(text)
+        if let content = post.content {
+            HNTextView(content)
         } else if post.likelyToContainText && isLoading {
-            HNTextView("Hi! This is just a few phony lines to make it appear as if we're currently loading some text. Don't worry though, it's a placeholder!\n\nAnd another paragraph to make it look longer :) and a link to [https://google.com/] to see if that shows up in the placeholder.")
+            HNTextView("Hi! This is just a few phony lines to make it appear as if we're currently loading some text. Don't worry though, it's a placeholder!\n\nAnd another paragraph to make it look longer :) and a link to https://google.com/ to see if that shows up in the placeholder.")
                 .redacted(reason: .placeholder)
         }
     }

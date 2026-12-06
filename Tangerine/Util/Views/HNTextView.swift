@@ -7,41 +7,53 @@
 
 import SwiftUI
 
-/// Renders the Markdown produced by ``Parse/hnText(_:)``.
+/// Renders structured HN rich text produced by ``Parse/hnRichText(_:)``.
 struct HNTextView: View {
-    var text: String
+    var content: HNText
+
+    init(_ content: HNText) {
+        self.content = content
+    }
 
     init(_ text: String) {
-        self.text = text
+        self.content = HNText(text)
     }
 
     @ViewBuilder
-    func paragraph(_ source: String) -> some View {
-        let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
-        let mono = trimmed.hasPrefix("```")
-        let paragraph = mono ? String(trimmed.dropFirst(3)) : trimmed
+    private func blockView(_ block: HNText.Block) -> some View {
+        switch block {
+        case let .paragraph(text):
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
 
-        if let markdown = try? AttributedString(markdown: Parse.textToMarkdown(text: paragraph)) {
-            HStack(alignment: .firstTextBaseline) {
-                if mono {
-                    Text(markdown)
-                        .font(.body.monospaced())
-                } else if paragraph.first == ">" {
-                    Text(">")
-                    Text(markdown)
-                } else {
-                    Text(markdown)
-                }
+        case let .quote(text):
+            HStack(alignment: .top, spacing: .spacingSmall + 3) {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(.tertiary)
+                    .frame(width: 3)
+                Text(text)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+
+        case let .code(code):
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(code)
+                    .font(.callout.monospaced())
+                    .fixedSize(horizontal: true, vertical: true)
+                    .padding(.horizontal, .spacingMedium)
+                    .padding(.vertical, .spacingSmall + 3)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.fill.quinary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
     }
 
     var body: some View {
-        if !text.isEmpty {
+        if !content.isEmpty {
             VStack(alignment: .leading, spacing: .spacingMedium) {
-                ForEach(text.split(separator: "\n\n"), id: \.self) { paragraph in
-                    self.paragraph(String(paragraph))
-                        .fixedSize(horizontal: false, vertical: true)
+                ForEach(Array(content.blocks.enumerated()), id: \.offset) { _, block in
+                    blockView(block)
                 }
                 #if !os(tvOS)
                 .textSelection(.enabled)
@@ -49,11 +61,12 @@ struct HNTextView: View {
             }
             .multilineTextAlignment(.leading)
             .font(.body)
-            .lineSpacing(4)
+            .lineSpacing(3)
         }
     }
 }
 
 #Preview {
-    HNTextView("Hello, world!\n\n[0] https://google.com\n\n> Hello!")
+    HNTextView("Hello, world!\n\n[0] https://google.com\n\n> Quoted paragraph here\n\n```\nlet x = 1\n    let y = 2\n```")
+        .padding()
 }

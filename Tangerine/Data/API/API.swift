@@ -24,8 +24,16 @@ enum API {
         var id: Self { self }
     }
 
+    static let baseURL = URL(string: "https://news.ycombinator.com/")!
+
     static func itemURL(id: String) -> URL {
         URL(string: "https://news.ycombinator.com/item?id=\(id)")!
+    }
+
+    static func userURL(id: String) -> URL {
+        var components = URLComponents(string: "https://news.ycombinator.com/user")!
+        components.queryItems = [URLQueryItem(name: "id", value: id)]
+        return components.url!
     }
 
     private static let userAgent =

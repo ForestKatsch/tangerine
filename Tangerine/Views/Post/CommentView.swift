@@ -64,13 +64,19 @@ struct CommentView: View {
     }
 
     var body: some View {
-        VStack(spacing: .spacingMedium) {
+        VStack(alignment: .leading, spacing: .spacingMedium) {
             header
-            HNTextView(comment.text ?? "! (Error: no text for this comment)")
-                .opacity(comment.opacity)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if let content = comment.content {
+                HNTextView(content)
+                    .opacity(comment.opacity)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text("post.comment.deleted")
+                    .font(.body.italic())
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .id(comment.id)
     }
 }
 

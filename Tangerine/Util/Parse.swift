@@ -14,14 +14,91 @@ extension Element {
         try? select(query).first()
     }
 
-    /// The text of every element matching `query`; empty, not `nil`, when nothing matches.
+    /// The trimmed text of every element matching `query`, or `nil` if nothing matches or it's empty.
     func text(of query: String) -> String? {
-        try? select(query).text()
+        guard let matched = try? select(query), !matched.isEmpty(),
+              let value = try? matched.text()
+        else {
+            return nil
+        }
+
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// Attribute `key` of the first element matching `query`.
+    /// Attribute `key` of the first element matching `query`, or `nil` if missing or empty.
     func attr(_ key: String, of query: String) -> String? {
-        try? first(query)?.attr(key)
+        guard let value = try? first(query)?.attr(key), !value.isEmpty else {
+            return nil
+        }
+        return value
+    }
+
+    /// Extracts an HN username from a user link. HN dropped `class="hnuser"` in favor of bare
+    /// `<a href="user?id=...">` links, so match either form.
+    func hnUser() -> String? {
+        guard let element = first(#"a[href^="user?id="], .hnuser"#),
+              let text = try? element.text()
+        else {
+            return nil
+        }
+
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+/// Structured rich text parsed from HN HTML (comments, post bodies, and user bios).
+///
+/// Built directly from the HTML AST rather than round-tripping through Markdown, so literal
+/// underscores, brackets, code indentation, and links with special characters are preserved
+/// faithfully and paragraphs are never silently dropped.
+struct HNText: Hashable, Sendable {
+    enum Block: Hashable, Sendable {
+        case paragraph(AttributedString)
+        case quote(AttributedString)
+        case code(String)
+
+        var plainText: String {
+            switch self {
+            case let .paragraph(text): String(text.characters)
+            case let .quote(text): "> " + String(text.characters)
+            case let .code(code): code
+            }
+        }
+    }
+
+    let blocks: [Block]
+
+    var isEmpty: Bool { blocks.isEmpty }
+
+    var plainText: String {
+        blocks.map(\.plainText).joined(separator: "\n\n")
+    }
+
+    init(blocks: [Block]) {
+        self.blocks = blocks
+    }
+
+    /// Builds rich text from plain text (for previews, placeholders, and tests).
+    init(_ plainText: String) {
+        let parts = plainText
+            .components(separatedBy: "\n\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        self.blocks = parts.map { part in
+            if part.hasPrefix("```") {
+                let code = String(part.dropFirst(3)).trimmingCharacters(in: .newlines)
+                return .code(code)
+            }
+            if part.hasPrefix(">") {
+                var body = part.dropFirst()
+                if body.first == " " { body = body.dropFirst() }
+                return .quote(Parse.linkifyBareURLs(in: AttributedString(String(body))))
+            }
+            return .paragraph(Parse.linkifyBareURLs(in: AttributedString(part)))
+        }
     }
 }
 
@@ -44,90 +121,230 @@ enum Parse {
         return try? isoDateStrategy.parse(isoPart)
     }
 
-    private static let bareURL = try? NSRegularExpression(
-        pattern: "\\s+(https?://(?:www.)?[-a-zA-Z0-9@:%._+~#=]{1,256}.[a-zA-Z0-9()]{1,6}(?:[-a-zA-Z0-9()@:%_+.~#?&/=]*))",
-        options: .caseInsensitive
-    )
+    /// Parses an HN HTML text container (`div.commtext`, `div.toptext`, `div.comment`, or a user's
+    /// `about` cell) directly into structured blocks.
+    static func hnRichText(_ element: Element) -> HNText {
+        var blocks: [HNText.Block] = []
+        var current = AttributedString()
 
-    /// Turns bare URLs into Markdown links.
-    static func textToMarkdown(text: String) -> String {
-        bareURL?.stringByReplacingMatches(
-            in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "[$0]($0)"
-        ) ?? text
-    }
+        func flushCurrent() {
+            let trimmed = trimWhitespace(current)
+            current = AttributedString()
+            guard !trimmed.characters.isEmpty else { return }
 
-    /// Flattens an HN text block into Markdown paragraphs separated by blank lines.
-    ///
-    /// HN's markup is loose: the first paragraph is a bare text node and only the rest get a
-    /// `<p>`, code comes as `<pre>`, and comments carry their reply link inside the text:
-    ///
-    ///     <div class="commtext c00">
-    ///       My first paragraph.
-    ///       <p>My second paragraph.</p>
-    ///       <pre><code>  let x = 1</code></pre>
-    ///       <div class="reply">...</div>
-    ///     </div>
-    ///
-    /// A code block is a paragraph starting with "```".
-    static func hnText(_ element: Element) -> String {
-        var paragraphs: [String] = []
-        var paragraph = ""
-
-        func endParagraph() {
-            let trimmed = paragraph.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty {
-                paragraphs.append(trimmed)
+            if trimmed.characters.first == ">" {
+                let stripped = stripLeadingQuoteMarker(trimmed)
+                blocks.append(.quote(stripped))
+            } else {
+                blocks.append(.paragraph(trimmed))
             }
-            paragraph = ""
+        }
+
+        func walk(_ node: Node, intent: InlinePresentationIntent = [], link: URL? = nil) {
+            if let textNode = node as? TextNode {
+                let raw = textNode.getWholeText()
+                guard !raw.isEmpty else { return }
+                let collapsed = collapseHTMLWhitespace(raw)
+                guard !collapsed.isEmpty else { return }
+                current.append(makeRun(collapsed, intent: intent, link: link))
+                return
+            }
+
+            guard let child = node as? Element else { return }
+            let tag = child.tagName().lowercased()
+
+            switch tag {
+            case "div" where child.hasClass("reply"):
+                return
+
+            case "p":
+                flushCurrent()
+                for grandchild in child.getChildNodes() {
+                    walk(grandchild, intent: intent, link: link)
+                }
+                flushCurrent()
+
+            case "pre":
+                flushCurrent()
+                let code = extractPreformattedText(child)
+                if !code.isEmpty {
+                    blocks.append(.code(code))
+                }
+
+            case "br":
+                current.append(AttributedString("\n"))
+
+            case "a":
+                let href = (try? child.attr("href")).flatMap { raw -> URL? in
+                    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { return nil }
+                    return URL(string: trimmed, relativeTo: API.baseURL)?.absoluteURL
+                }
+                for grandchild in child.getChildNodes() {
+                    walk(grandchild, intent: intent, link: href ?? link)
+                }
+
+            case "i", "em":
+                var nextIntent = intent
+                nextIntent.insert(.emphasized)
+                for grandchild in child.getChildNodes() {
+                    walk(grandchild, intent: nextIntent, link: link)
+                }
+
+            case "b", "strong":
+                var nextIntent = intent
+                nextIntent.insert(.stronglyEmphasized)
+                for grandchild in child.getChildNodes() {
+                    walk(grandchild, intent: nextIntent, link: link)
+                }
+
+            case "code":
+                var nextIntent = intent
+                nextIntent.insert(.code)
+                for grandchild in child.getChildNodes() {
+                    walk(grandchild, intent: nextIntent, link: link)
+                }
+
+            default:
+                for grandchild in child.getChildNodes() {
+                    walk(grandchild, intent: intent, link: link)
+                }
+            }
         }
 
         for node in element.getChildNodes() {
-            guard let child = node as? Element else {
-                paragraph += (node as? TextNode)?.text() ?? ""
-                continue
-            }
-
-            switch child.tagName() {
-            case "p":
-                endParagraph()
-                paragraph = inline(child)
-            case "pre":
-                endParagraph()
-                paragraph = "```\n" + inline(child)
-                endParagraph()
-            case "div" where child.hasClass("reply"):
-                continue
-            default:
-                paragraph += inline(child)
-            }
+            walk(node)
         }
+        flushCurrent()
 
-        endParagraph()
-
-        return paragraphs.joined(separator: "\n\n")
+        return HNText(blocks: blocks)
     }
 
-    /// The Markdown for an element's inline contents: text, links, italics and code.
-    private static func inline(_ element: Element) -> String {
-        element.getChildNodes().map { node in
-            guard let child = node as? Element else {
-                return (node as? TextNode)?.text() ?? ""
+    /// Plain-text convenience wrapper around ``hnRichText(_:)``.
+    static func hnText(_ element: Element) -> String {
+        hnRichText(element).plainText
+    }
+
+    /// Detects bare `http`/`https` URLs in text that doesn't already carry a `.link` attribute
+    /// (such as HN user `about` bios).
+    static func linkifyBareURLs(in text: AttributedString) -> AttributedString {
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
+            return text
+        }
+
+        var result = text
+        let string = String(result.characters)
+        let matches = detector.matches(in: string, range: NSRange(string.startIndex..., in: string))
+
+        for match in matches {
+            guard let url = match.url,
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https",
+                  let stringRange = Range(match.range, in: string),
+                  let attrRange = Range(stringRange, in: result)
+            else {
+                continue
             }
 
-            switch child.tagName() {
-            case "code":
-                return inline(child).trimmingCharacters(in: .whitespaces)
-            case "a":
-                guard let href = try? child.attr("href"), let text = try? child.text() else {
-                    return ""
-                }
-                return "[\(text)](\(href))"
-            case "i":
-                return "_\(inline(child))_"
-            case let name:
-                return "`unknown tag <\(name)>`"
+            // Don't overwrite an explicit <a href=...> link.
+            if result[attrRange].link == nil {
+                result[attrRange].link = url
             }
         }
-        .joined()
+
+        return result
+    }
+
+    private static func makeRun(_ string: String, intent: InlinePresentationIntent, link: URL?) -> AttributedString {
+        var run = AttributedString(string)
+        if !intent.isEmpty {
+            run.inlinePresentationIntent = intent
+        }
+        if let link {
+            run.link = link
+            return run
+        }
+        return linkifyBareURLs(in: run)
+    }
+
+    /// Collapses HTML runs of newlines/tabs/multiple spaces into a single space, matching browser
+    /// text rendering outside `<pre>`.
+    private static func collapseHTMLWhitespace(_ string: String) -> String {
+        var result = ""
+        result.reserveCapacity(string.count)
+        var lastWasSpace = false
+
+        for scalar in string.unicodeScalars {
+            if scalar == "\n" || scalar == "\r" || scalar == "\t" || scalar == " " {
+                if !lastWasSpace {
+                    result.append(" ")
+                    lastWasSpace = true
+                }
+            } else {
+                result.unicodeScalars.append(scalar)
+                lastWasSpace = false
+            }
+        }
+        return result
+    }
+
+    /// Extracts text verbatim inside `<pre>` (preserving indentation and line breaks), trimming
+    /// only leading/trailing blank lines.
+    private static func extractPreformattedText(_ element: Element) -> String {
+        var buffer = ""
+        func appendWhole(_ node: Node) {
+            if let text = node as? TextNode {
+                buffer += text.getWholeText()
+            } else if let el = node as? Element {
+                if el.tagName().lowercased() == "br" {
+                    buffer += "\n"
+                } else {
+                    for child in el.getChildNodes() {
+                        appendWhole(child)
+                    }
+                }
+            }
+        }
+        appendWhole(element)
+
+        // Trim only leading/trailing newline characters, preserving leading spaces on the first line.
+        let lines = buffer.components(separatedBy: .newlines)
+        var start = lines.startIndex
+        var end = lines.endIndex
+        while start < end, lines[start].trimmingCharacters(in: .whitespaces).isEmpty {
+            start += 1
+        }
+        while end > start, lines[end - 1].trimmingCharacters(in: .whitespaces).isEmpty {
+            end -= 1
+        }
+        return lines[start..<end].joined(separator: "\n")
+    }
+
+    private static func trimWhitespace(_ input: AttributedString) -> AttributedString {
+        var start = input.startIndex
+        var end = input.endIndex
+
+        while start < end, input.characters[start].isWhitespace {
+            start = input.characters.index(after: start)
+        }
+        while end > start {
+            let prev = input.characters.index(before: end)
+            if input.characters[prev].isWhitespace {
+                end = prev
+            } else {
+                break
+            }
+        }
+
+        return AttributedString(input[start..<end])
+    }
+
+    private static func stripLeadingQuoteMarker(_ input: AttributedString) -> AttributedString {
+        guard input.characters.first == ">" else { return input }
+        var start = input.characters.index(after: input.startIndex)
+        if start < input.endIndex, input.characters[start] == " " {
+            start = input.characters.index(after: start)
+        }
+        return AttributedString(input[start..<input.endIndex])
     }
 }

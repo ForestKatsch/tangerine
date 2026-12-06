@@ -33,12 +33,82 @@ extension Post {
         // synthesizes once there's at least one row — hence matching the table, not its `tbody`,
         // above. No rows is a legitimately empty result, not a failure.
         let rows = try commentContainer.select("> tbody > tr.athing")
+        let comments = tree(from: rows.compactMap(parse(commentRow:)))
+
+        // Comment permalink pages (`item?id=<commentId>`) put `span.comhead` + `div.comment` inside
+        // `.fatitem` instead of `.titleline` + `div.toptext`.
+        if let comhead = postContainer.first("span.comhead") {
+            let body = postContainer.first("div.comment > .commtext")
+                ?? postContainer.first("div.comment .commtext")
+                ?? postContainer.first("div.comment")
+            let content = body.map(Parse.hnRichText)
+            let parentId = extractItemID(from: comhead.first(#"span.navs a:containsOwn(parent)"#))
+            let storyLink = comhead.first("span.onstory a")
+            let storyId = extractItemID(from: storyLink)
+            let storyTitle = (try? storyLink?.text()).flatMap { $0.isEmpty ? nil : $0 }
+
+            return Post(
+                id: postId,
+                content: content,
+                authorId: comhead.hnUser(),
+                postedDate: comhead.attr("title", of: ".age").flatMap(Parse.date(fromSubline:)),
+                kind: .comment,
+                comments: comments,
+                parentId: parentId,
+                storyId: storyId,
+                storyTitle: storyTitle
+            )
+        }
+
+        let itemURL = API.itemURL(id: postId)
+        let titleLink = postContainer.first(".titleline")?.first("a")
+        let title = (try? titleLink?.text()).flatMap { $0.isEmpty ? nil : $0 }
+        var link = (try? titleLink?.attr("href")).flatMap { URL(string: $0, relativeTo: itemURL)?.absoluteURL }
+        if link == itemURL {
+            link = nil
+        }
+
+        let subtext = postContainer.first(".subtext")
+        let score = subtext?.text(of: ".score").flatMap(Parse.int)
+        let authorId = subtext?.hnUser()
+        let postedDate = subtext?.attr("title", of: ".age").flatMap(Parse.date(fromSubline:))
+        let commentLink = try? subtext?.select("a[href^=item]").last()
+        let commentCount = (try? commentLink?.text()).flatMap(Self.parseCommentCount(from:))
+        let kind: Kind = (score == nil && authorId == nil && commentCount == nil && title != nil) ? .job : .normal
+        let content = postContainer.first("div.toptext").map(Parse.hnRichText)
 
         return Post(
             id: postId,
-            text: postContainer.first("div.toptext").map(Parse.hnText),
-            comments: tree(from: rows.compactMap(parse(commentRow:)))
+            title: title,
+            link: link,
+            content: content,
+            score: score,
+            authorId: authorId,
+            postedDate: postedDate,
+            commentCount: commentCount,
+            kind: kind,
+            comments: comments
         )
+    }
+
+    private static func parseCommentCount(from text: String) -> Int? {
+        if text.hasSuffix("discuss") {
+            return 0
+        }
+        if text.hasSuffix("comment") || text.hasSuffix("comments") {
+            return Parse.int(text)
+        }
+        return nil
+    }
+
+    private static func extractItemID(from link: Element?) -> String? {
+        guard let href = try? link?.attr("href"),
+              let url = URL(string: href, relativeTo: API.baseURL),
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: true)
+        else {
+            return nil
+        }
+        return components.queryItems?.first(where: { $0.name == "id" })?.value
     }
 
     /// One comment, without its replies.
@@ -49,13 +119,16 @@ extension Post {
         }
 
         let header = row.first("span.comhead")
-        let body = row.first("div.comment > .commtext")
+        // Most comments put their body in `div.comment > .commtext`, while `[deleted]` / `[dead]`
+        // / `[flagged]` entries can sit directly inside `div.comment` without a `.commtext` wrapper.
+        let commtext = row.first("div.comment > .commtext") ?? row.first("div.comment .commtext")
+        let body = commtext ?? row.first("div.comment")
 
         return Comment(
             id: row.id(),
-            text: body.map(Parse.hnText),
-            score: body.flatMap(Comment.score(fromClassesOf:)),
-            authorId: header?.text(of: ".hnuser"),
+            content: body.map(Parse.hnRichText),
+            score: commtext.flatMap(Comment.score(fromClassesOf:)),
+            authorId: header?.hnUser(),
             postedDate: header?.attr("title", of: ".age").flatMap(Parse.date(fromSubline:)),
             indent: indent
         )
