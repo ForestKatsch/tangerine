@@ -18,6 +18,7 @@ enum AccountError: LocalizedError, Sendable, Equatable {
     case invalidCredentials
     case validationRequired
     case missingAuthToken
+    case cannotVote
     case serverMessage(String)
 
     var errorDescription: String? {
@@ -30,6 +31,8 @@ enum AccountError: LocalizedError, Sendable, Equatable {
             String(localized: "account.error.validation-required")
         case .missingAuthToken:
             String(localized: "account.error.missing-token")
+        case .cannotVote:
+            String(localized: "account.error.cannot-vote")
         case let .serverMessage(message):
             message
         }
@@ -164,10 +167,7 @@ final class AccountManager {
                 auth = knownAuth
             } else {
                 let page = try await API.fetchHTML(API.itemURL(id: itemId))
-                guard let fresh = Parse.voteState(in: page, itemId: itemId).auth else {
-                    throw AccountError.missingAuthToken
-                }
-                auth = fresh
+                auth = try Self.resolveVoteAuth(in: page, itemId: itemId)
             }
 
             let how = targetState ? "up" : "un"
@@ -351,6 +351,19 @@ final class AccountManager {
     }
 
     // MARK: - Helpers
+
+    /// Extracts a vote `auth` token from an item page, distinguishing between an expired session
+    /// (`missingAuthToken`) and an item that HN does not allow voting on (`cannotVote`, e.g.
+    /// flagged, deleted, archived, or authored by the signed-in user).
+    nonisolated static func resolveVoteAuth(in document: Document, itemId: String) throws -> String {
+        if let auth = Parse.voteState(in: document, itemId: itemId).auth {
+            return auth
+        }
+        if Parse.sessionUsername(in: document) != nil {
+            throw AccountError.cannotVote
+        }
+        throw AccountError.missingAuthToken
+    }
 
     nonisolated static func username(fromCookieValue value: String) -> String? {
         guard let amp = value.firstIndex(of: "&") else { return nil }

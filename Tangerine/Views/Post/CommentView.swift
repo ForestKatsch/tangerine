@@ -35,6 +35,10 @@ struct CommentView: View {
         account.isUpvoted(itemId: comment.id, serverValue: comment.isUpvoted)
     }
 
+    private var canVote: Bool {
+        account.isSignedIn && comment.upvoteAuth != nil
+    }
+
     init(
         _ comment: Comment,
         post: Post? = nil,
@@ -134,7 +138,7 @@ struct CommentView: View {
                     .fixedSize()
             }
 
-            if account.isSignedIn, !isCollapsed {
+            if canVote, !isCollapsed {
                 Button {
                     Task { await toggleVote() }
                 } label: {
@@ -162,13 +166,20 @@ struct CommentView: View {
 
             Menu {
                 if account.isSignedIn {
-                    Button {
-                        Task { await toggleVote() }
-                    } label: {
-                        Label(
-                            isUpvoted ? "action.unvote" : "action.upvote",
-                            systemImage: isUpvoted ? "arrowtriangle.up.fill" : "arrowtriangle.up"
-                        )
+                    let hasAccountActions = canVote
+                        || onReply != nil
+                        || (comment.canEdit && onEdit != nil)
+                        || (comment.canDelete && onDelete != nil)
+
+                    if canVote {
+                        Button {
+                            Task { await toggleVote() }
+                        } label: {
+                            Label(
+                                isUpvoted ? "action.unvote" : "action.upvote",
+                                systemImage: isUpvoted ? "arrowtriangle.up.fill" : "arrowtriangle.up"
+                            )
+                        }
                     }
                     if let onReply {
                         Button(action: onReply) {
@@ -185,7 +196,9 @@ struct CommentView: View {
                             Label("post.comment.delete", systemImage: "trash")
                         }
                     }
-                    Divider()
+                    if hasAccountActions {
+                        Divider()
+                    }
                 }
                 if let authorId = comment.authorId {
                     NavigationLink(value: HNDestination.user(authorId)) {

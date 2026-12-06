@@ -705,6 +705,34 @@ struct AccountTests {
         #expect(comment.upvoteAuth == "tok200")
         #expect(comment.isUpvoted == false)
     }
+
+    @Test("Distinguishes unvoteable flagged items from expired sessions")
+    func distinguishesFlaggedItemFromExpiredSession() throws {
+        let flaggedSignedIn = """
+        <html><body><table id="hnmain">
+        <tr><td><span class="pagetop"><a id="me" href="user?id=forest">forest</a></span></td></tr>
+        <tr id="bigbox"><td><table class="fatitem">
+          <tr class="athing" id="50787903">
+            <td class="votelinks"><center><img src="s.gif" height="1" width="14"></center></td>
+            <td class="default"><div class="comment">[flagged]</div></td>
+          </tr>
+        </table></td></tr></table></body></html>
+        """
+        let signedInDoc = try SwiftSoup.parse(flaggedSignedIn)
+        #expect(throws: AccountError.cannotVote) {
+            try AccountManager.resolveVoteAuth(in: signedInDoc, itemId: "50787903")
+        }
+
+        let signedOut = """
+        <html><body><table id="hnmain">
+        <tr><td><span class="pagetop"><a href="login">login</a></span></td></tr>
+        </table></body></html>
+        """
+        let signedOutDoc = try SwiftSoup.parse(signedOut)
+        #expect(throws: AccountError.missingAuthToken) {
+            try AccountManager.resolveVoteAuth(in: signedOutDoc, itemId: "50787903")
+        }
+    }
 }
 
 @Suite("Paged Comment Chain")

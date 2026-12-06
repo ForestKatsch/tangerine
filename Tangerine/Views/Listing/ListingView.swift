@@ -126,7 +126,7 @@ struct ListingView: View {
                         PostRow(post: post)
                             .tag(post)
                             .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                if account.isSignedIn, post.kind != .job {
+                                if account.isSignedIn, post.kind != .job, post.upvoteAuth != nil {
                                     let upvoted = account.isUpvoted(itemId: post.id, serverValue: post.isUpvoted)
                                     Button {
                                         let targetUp = !upvoted

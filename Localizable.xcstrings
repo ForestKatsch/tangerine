@@ -76,6 +76,16 @@
         }
       }
     },
+    "account.error.cannot-vote" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This item can’t be voted on (it may be flagged, deleted, archived, or yours)."
+          }
+        }
+      }
+    },
     "account.error.invalid-credentials" : {
       "localizations" : {
         "en" : {

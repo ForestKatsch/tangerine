@@ -28,6 +28,10 @@ struct PostScoreView: View {
         account.isUpvoted(itemId: post.id, serverValue: post.isUpvoted)
     }
 
+    private var canVote: Bool {
+        account.isSignedIn && post.upvoteAuth != nil
+    }
+
     private var displayedScore: Int {
         account.adjustedScore(itemId: post.id, serverScore: post.score, serverUpvoted: post.isUpvoted) ?? 0
     }
@@ -52,7 +56,7 @@ struct PostScoreView: View {
     }
 
     var body: some View {
-        if account.isSignedIn {
+        if canVote {
             Button {
                 Task { await toggleVote() }
             } label: {

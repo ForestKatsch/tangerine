@@ -123,6 +123,11 @@ enum Parse {
         return try? isoDateStrategy.parse(isoPart)
     }
 
+    /// Reads the signed-in user's username from the top bar (`<a id="me" href="user?id=...">`).
+    static func sessionUsername(in document: Document) -> String? {
+        document.text(of: "a#me")
+    }
+
     /// Reads the signed-in user's karma from the top bar (`<span id="karma">123</span>`).
     static func sessionKarma(in document: Document) -> Int? {
         document.text(of: "span#karma").flatMap { Int($0) }

@@ -17,25 +17,27 @@ struct PostMenu: View {
 
     var body: some View {
         if account.isSignedIn, post.kind != .job {
-            let upvoted = account.isUpvoted(itemId: post.id, serverValue: post.isUpvoted)
-            Button {
-                let targetUp = !upvoted
-                #if os(iOS)
-                    let generator = UIImpactFeedbackGenerator(style: targetUp ? .medium : .soft)
-                    generator.impactOccurred(intensity: targetUp ? 0.75 : 0.45)
-                #endif
-                Task {
-                    try? await account.toggleUpvote(
-                        itemId: post.id,
-                        currentlyUpvoted: upvoted,
-                        knownAuth: post.upvoteAuth
+            if post.upvoteAuth != nil {
+                let upvoted = account.isUpvoted(itemId: post.id, serverValue: post.isUpvoted)
+                Button {
+                    let targetUp = !upvoted
+                    #if os(iOS)
+                        let generator = UIImpactFeedbackGenerator(style: targetUp ? .medium : .soft)
+                        generator.impactOccurred(intensity: targetUp ? 0.75 : 0.45)
+                    #endif
+                    Task {
+                        try? await account.toggleUpvote(
+                            itemId: post.id,
+                            currentlyUpvoted: upvoted,
+                            knownAuth: post.upvoteAuth
+                        )
+                    }
+                } label: {
+                    Label(
+                        upvoted ? "action.unvote" : "action.upvote",
+                        systemImage: upvoted ? "arrowtriangle.up.fill" : "arrowtriangle.up"
                     )
                 }
-            } label: {
-                Label(
-                    upvoted ? "action.unvote" : "action.upvote",
-                    systemImage: upvoted ? "arrowtriangle.up.fill" : "arrowtriangle.up"
-                )
             }
             Button {
                 Task {
