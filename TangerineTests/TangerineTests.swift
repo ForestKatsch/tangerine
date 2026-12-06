@@ -783,6 +783,18 @@ struct PagedCommentChainTests {
         #expect(PagedCommentChain.interpolatedHeight(siblingIds: ids, selectedIndex: 2, progress: 0.0, heights: ["c": 200]) == 200)
     }
 
+    @Test("Keeps pager height non-shrinking when moving from a tall comment to a shorter one")
+    func stabilizesHeightWithHighWaterMark() {
+        #expect(PagedCommentChain.stabilizedHeight(naturalHeight: 500, highWaterHeight: 0) == 500)
+        // Going from 500pt to 250pt keeps 500pt so vertical scroll position does not jump.
+        #expect(PagedCommentChain.stabilizedHeight(naturalHeight: 250, highWaterHeight: 500) == 500)
+        // Growing taller expands cleanly beyond the previous high-water mark.
+        #expect(PagedCommentChain.stabilizedHeight(naturalHeight: 720, highWaterHeight: 500) == 720)
+        // Nil natural height falls back to high-water mark if already established.
+        #expect(PagedCommentChain.stabilizedHeight(naturalHeight: nil, highWaterHeight: 500) == 500)
+        #expect(PagedCommentChain.stabilizedHeight(naturalHeight: nil, highWaterHeight: 0) == nil)
+    }
+
     @Test("Follows A/[B,C] and D/[E/[F,G]] recursive paging transitions")
     func followsRecursivePagingExample() {
         let tree: [Tangerine.Comment] = [

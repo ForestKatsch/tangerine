@@ -74,6 +74,9 @@ struct PostScreen: View {
     @State
     private var actionError: String?
 
+    @State
+    private var horizontalSafeInsets = EdgeInsets()
+
     private var account: AccountManager { AccountManager.shared }
 
     init(_ post: Post, isLoading: Bool = false, error: Error? = nil, onRetry: (() -> Void)? = nil) {
@@ -336,8 +339,14 @@ struct PostScreen: View {
                         .padding(.top)
                         .padding(.horizontal, .spacingHorizontal)
                         .padding(.bottom, .spacingLarge)
+                        .frame(maxWidth: 740, alignment: .leading)
+                        .frame(maxWidth: .infinity)
+                        .padding(horizontalSafeInsets)
 
                     Divider()
+                        .frame(maxWidth: 740)
+                        .frame(maxWidth: .infinity)
+                        .padding(horizontalSafeInsets)
 
                     if isSearching {
                         HStack(spacing: .spacingSmall) {
@@ -360,6 +369,9 @@ struct PostScreen: View {
                         .background(.fill.quinary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .padding(.horizontal, .spacingHorizontal)
                         .padding(.top, .spacingMedium)
+                        .frame(maxWidth: 740, alignment: .leading)
+                        .frame(maxWidth: .infinity)
+                        .padding(horizontalSafeInsets)
                     }
 
                     if commentDisplayMode == .paged, trimmedSearch.isEmpty {
@@ -368,6 +380,7 @@ struct PostScreen: View {
                             selection: $pagedSelection,
                             post: post,
                             horizontalPadding: .spacingHorizontal,
+                            horizontalSafeAreaInsets: horizontalSafeInsets,
                             onReply: account.isSignedIn ? { comment in
                                 replyTarget = ReplyTarget(comment: comment)
                             } : nil,
@@ -414,73 +427,87 @@ struct PostScreen: View {
                                 visibleRootIds.remove(id)
                             }
                         )
+                        .frame(maxWidth: 740, alignment: .leading)
+                        .frame(maxWidth: .infinity)
+                        .padding(horizontalSafeInsets)
                     }
 
                     commentsFooter
                         .padding(.horizontal, .spacingHorizontal)
                         .padding(.bottom, .spacingLarge)
+                        .frame(maxWidth: 740, alignment: .leading)
+                        .frame(maxWidth: .infinity)
+                        .padding(horizontalSafeInsets)
                 }
-                .frame(maxWidth: 740, alignment: .leading)
-                .frame(maxWidth: .infinity)
             }
+            .ignoresSafeArea(.container, edges: .horizontal)
+            .contentMargins(.leading, horizontalSafeInsets.leading, for: .scrollIndicators)
+            .contentMargins(.trailing, horizontalSafeInsets.trailing, for: .scrollIndicators)
             .overlay(alignment: .bottomTrailing) {
                 if showNextThreadButton {
                     nextThreadButton(proxy: proxy)
-                        .padding(.trailing, .spacingHorizontal)
+                        .padding(.trailing, .spacingHorizontal + horizontalSafeInsets.trailing)
                         .padding(.bottom, .spacingMedium)
                 }
             }
         }
+        .onGeometryChange(for: EdgeInsets.self) { proxy in
+            EdgeInsets(
+                top: 0,
+                leading: proxy.safeAreaInsets.leading,
+                bottom: 0,
+                trailing: proxy.safeAreaInsets.trailing
+            )
+        } action: { newInsets in
+            if horizontalSafeInsets != newInsets {
+                horizontalSafeInsets = newInsets
+            }
+        }
         .toolbar {
-            ToolbarItemGroup {
-                if !allComments.isEmpty {
-                    Button {
-                        withAnimation(.snappy(duration: 0.2)) {
-                            commentDisplayMode = commentDisplayMode == .tree ? .paged : .tree
-                        }
-                    } label: {
-                        Label(
-                            commentDisplayMode == .tree ? "comment-mode.switch.paged" : "comment-mode.switch.tree",
-                            systemImage: commentDisplayMode == .tree
-                                ? CommentDisplayMode.paged.systemImage
-                                : CommentDisplayMode.tree.systemImage
-                        )
-                    }
-
-                    Button {
-                        withAnimation(.snappy(duration: 0.2)) {
-                            isSearching.toggle()
-                            if !isSearching {
-                                searchText = ""
-                            }
-                        }
-                    } label: {
-                        Label("post.comments.search", systemImage: "magnifyingglass")
-                    }
-                }
-
-                if account.isSignedIn, post.kind != .job {
+            if account.isSignedIn, post.kind != .job {
+                ToolbarItem {
                     Button {
                         replyTarget = ReplyTarget(post: post)
                     } label: {
                         Label("post.reply.action", systemImage: "arrowshape.turn.up.left")
                     }
-
-                    Button {
-                        Task { await toggleFavorite() }
-                    } label: {
-                        Label(
-                            isFavorited ? "action.unfavorite" : "action.favorite",
-                            systemImage: isFavorited ? "star.fill" : "star"
-                        )
-                    }
-                    .disabled(isTogglingFavorite)
                 }
             }
 
             ToolbarItem {
-                Menu { PostMenu(post: post) } label: {
-                    Label("listing.post.more", systemImage: "square.and.arrow.up")
+                Menu {
+                    if !allComments.isEmpty {
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                isSearching.toggle()
+                                if !isSearching {
+                                    searchText = ""
+                                }
+                            }
+                        } label: {
+                            Label("post.comments.search", systemImage: "magnifyingglass")
+                        }
+                    }
+
+                    if account.isSignedIn, post.kind != .job {
+                        Button {
+                            Task { await toggleFavorite() }
+                        } label: {
+                            Label(
+                                isFavorited ? "action.unfavorite" : "action.favorite",
+                                systemImage: isFavorited ? "star.fill" : "star"
+                            )
+                        }
+                        .disabled(isTogglingFavorite)
+                    }
+
+                    if !allComments.isEmpty || (account.isSignedIn && post.kind != .job) {
+                        Divider()
+                    }
+
+                    PostMenu(post: post)
+                } label: {
+                    Label("listing.post.more", systemImage: "ellipsis")
                 }
             }
         }

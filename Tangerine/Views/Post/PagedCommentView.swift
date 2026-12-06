@@ -80,16 +80,33 @@ enum PagedCommentChain {
             return heights[siblingIds[selectedIndex]]
         }
     }
+
+    /// Keeps a pager's vertical height monotonic (never shrinking below `highWaterHeight`) so
+    /// swiping from a taller comment to a shorter one pads cleanly below instead of jumping
+    /// the outer vertical scroll position.
+    nonisolated static func stabilizedHeight(
+        naturalHeight: CGFloat?,
+        highWaterHeight: CGFloat
+    ) -> CGFloat? {
+        switch naturalHeight {
+        case let height?:
+            return max(height, highWaterHeight)
+        case nil:
+            return highWaterHeight > 0 ? highWaterHeight : nil
+        }
+    }
 }
 
 /// Renders comments in recursive Paged mode: each sibling page contains the comment AND its own
-/// recursive child pager beneath it, so swiping a parent slides its entire active thread together
-/// while swiping a child pages only that child subtree beneath its stationary ancestors.
+/// recursive child pager beneath it, spanning full width edge-to-edge while keeping readable
+/// content inset inside `horizontalSafeAreaInsets` and `maxContentWidth`.
 struct PagedCommentTree: View {
     var roots: [Comment]
     @Binding var selection: [String: Int]
     var post: Post?
     var horizontalPadding: CGFloat = .spacingHorizontal
+    var horizontalSafeAreaInsets: EdgeInsets = .init()
+    var maxContentWidth: CGFloat = 740
     var onReply: ((Comment) -> Void)?
     var onEdit: ((Comment) -> Void)?
     var onDelete: ((Comment) -> Void)?
@@ -103,6 +120,8 @@ struct PagedCommentTree: View {
                 depth: 0,
                 post: post,
                 horizontalPadding: horizontalPadding,
+                horizontalSafeAreaInsets: horizontalSafeAreaInsets,
+                maxContentWidth: maxContentWidth,
                 selection: $selection,
                 onReply: onReply,
                 onEdit: onEdit,
@@ -119,6 +138,8 @@ private struct PagedCommentPager: View {
     let depth: Int
     let post: Post?
     let horizontalPadding: CGFloat
+    let horizontalSafeAreaInsets: EdgeInsets
+    let maxContentWidth: CGFloat
     @Binding var selection: [String: Int]
     let onReply: ((Comment) -> Void)?
     let onEdit: ((Comment) -> Void)?
@@ -135,6 +156,9 @@ private struct PagedCommentPager: View {
     private var siblingHeights: [Comment.ID: CGFloat] = [:]
 
     @State
+    private var highWaterHeight: CGFloat = 0
+
+    @State
     private var pageHapticTrigger = 0
 
     init(
@@ -143,6 +167,8 @@ private struct PagedCommentPager: View {
         depth: Int,
         post: Post?,
         horizontalPadding: CGFloat,
+        horizontalSafeAreaInsets: EdgeInsets,
+        maxContentWidth: CGFloat,
         selection: Binding<[String: Int]>,
         onReply: ((Comment) -> Void)?,
         onEdit: ((Comment) -> Void)?,
@@ -154,6 +180,8 @@ private struct PagedCommentPager: View {
         self.depth = depth
         self.post = post
         self.horizontalPadding = horizontalPadding
+        self.horizontalSafeAreaInsets = horizontalSafeAreaInsets
+        self.maxContentWidth = maxContentWidth
         _selection = selection
         self.onReply = onReply
         self.onEdit = onEdit
@@ -177,12 +205,19 @@ private struct PagedCommentPager: View {
         siblings.indices.contains(selectedIndex) ? siblings[selectedIndex].id : nil
     }
 
-    private var interpolatedHeight: CGFloat? {
+    private var naturalHeight: CGFloat? {
         PagedCommentChain.interpolatedHeight(
             siblingIds: siblings.map(\.id),
             selectedIndex: selectedIndex,
             progress: scrollProgress,
             heights: siblingHeights
+        )
+    }
+
+    private var activeHeight: CGFloat? {
+        PagedCommentChain.stabilizedHeight(
+            naturalHeight: naturalHeight,
+            highWaterHeight: highWaterHeight
         )
     }
 
@@ -194,6 +229,8 @@ private struct PagedCommentPager: View {
                 siblingPosition: nil,
                 post: post,
                 horizontalPadding: horizontalPadding,
+                horizontalSafeAreaInsets: horizontalSafeAreaInsets,
+                maxContentWidth: maxContentWidth,
                 selection: $selection,
                 onReply: onReply,
                 onEdit: onEdit,
@@ -210,6 +247,8 @@ private struct PagedCommentPager: View {
                             siblingPosition: (index: index + 1, total: siblings.count),
                             post: post,
                             horizontalPadding: horizontalPadding,
+                            horizontalSafeAreaInsets: horizontalSafeAreaInsets,
+                            maxContentWidth: maxContentWidth,
                             selection: $selection,
                             onReply: onReply,
                             onEdit: onEdit,
@@ -224,7 +263,7 @@ private struct PagedCommentPager: View {
                                 siblingHeights[sibling.id] = height
                             }
                         }
-                        .frame(height: interpolatedHeight, alignment: .top)
+                        .frame(height: activeHeight, alignment: .top)
                         .clipped()
                         .containerRelativeFrame(.horizontal)
                         .id(sibling.id)
@@ -244,7 +283,12 @@ private struct PagedCommentPager: View {
                     scrollProgress = newProgress
                 }
             }
-            .frame(height: interpolatedHeight, alignment: .top)
+            .frame(height: activeHeight, alignment: .top)
+            .onChange(of: naturalHeight, initial: true) { _, newHeight in
+                if let newHeight, newHeight > highWaterHeight {
+                    highWaterHeight = newHeight
+                }
+            }
             .onChange(of: scrolledId) { _, newId in
                 guard let newId,
                       let newIndex = siblings.firstIndex(where: { $0.id == newId }),
@@ -289,6 +333,8 @@ private struct PagedCommentNode: View {
     let siblingPosition: (index: Int, total: Int)?
     let post: Post?
     let horizontalPadding: CGFloat
+    let horizontalSafeAreaInsets: EdgeInsets
+    let maxContentWidth: CGFloat
     @Binding var selection: [String: Int]
     let onReply: ((Comment) -> Void)?
     let onEdit: ((Comment) -> Void)?
@@ -312,10 +358,16 @@ private struct PagedCommentNode: View {
             )
             .padding(.vertical, verticalPadding)
             .padding(.horizontal, horizontalPadding)
+            .frame(maxWidth: maxContentWidth, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding(horizontalSafeAreaInsets)
 
             if !comment.children.isEmpty {
                 Divider()
                     .padding(.horizontal, horizontalPadding)
+                    .frame(maxWidth: maxContentWidth)
+                    .frame(maxWidth: .infinity)
+                    .padding(horizontalSafeAreaInsets)
 
                 PagedCommentPager(
                     parentKey: comment.id,
@@ -323,6 +375,8 @@ private struct PagedCommentNode: View {
                     depth: depth + 1,
                     post: post,
                     horizontalPadding: horizontalPadding,
+                    horizontalSafeAreaInsets: horizontalSafeAreaInsets,
+                    maxContentWidth: maxContentWidth,
                     selection: $selection,
                     onReply: onReply,
                     onEdit: onEdit,
