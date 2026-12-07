@@ -6,6 +6,9 @@
 //
 
 import SwiftUI
+#if os(iOS)
+    import UIKit
+#endif
 
 /// One depth level in Paged comment mode: shows the currently selected sibling at this depth
 /// alongside its sibling list and active index.
@@ -377,6 +380,11 @@ private struct PagedCommentPager: View {
                         }
                     }
                     .scrollTargetLayout()
+                    #if os(iOS)
+                    .background {
+                        EdgePopScrollViewBridge()
+                    }
+                    #endif
                 }
                 .scrollIndicators(.hidden)
                 .scrollTargetBehavior(.paging)
@@ -501,3 +509,80 @@ private struct PagedCommentNode: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+#if os(iOS)
+/// Ensures `UINavigationController`'s left-edge swipe-back gesture takes priority over horizontal
+/// paging `ScrollView`s when a swipe starts at the screen edge, while keeping mid-screen horizontal
+/// paging immediate with zero delay.
+private struct EdgePopScrollViewBridge: UIViewRepresentable {
+    func makeUIView(context: Context) -> BridgeView {
+        BridgeView()
+    }
+
+    func updateUIView(_ uiView: BridgeView, context: Context) {
+        uiView.wireIfNeeded()
+    }
+
+    final class BridgeView: UIView {
+        private weak var wiredScrollView: UIScrollView?
+        private weak var wiredPopGesture: UIGestureRecognizer?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isHidden = true
+            isUserInteractionEnabled = false
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func didMoveToSuperview() {
+            super.didMoveToSuperview()
+            wireIfNeeded()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            wireIfNeeded()
+        }
+
+        func wireIfNeeded() {
+            guard window != nil else { return }
+
+            var view: UIView? = superview
+            var scrollView: UIScrollView?
+            while let current = view {
+                if let found = current as? UIScrollView {
+                    scrollView = found
+                    break
+                }
+                view = current.superview
+            }
+            guard let scrollView else { return }
+
+            var responder: UIResponder? = scrollView.next
+            var popGesture: UIGestureRecognizer?
+            while let current = responder {
+                if let nav = current as? UINavigationController,
+                   let gesture = nav.interactivePopGestureRecognizer
+                {
+                    popGesture = gesture
+                    break
+                }
+                responder = current.next
+            }
+            guard let popGesture else { return }
+
+            if wiredScrollView === scrollView && wiredPopGesture === popGesture {
+                return
+            }
+
+            scrollView.panGestureRecognizer.require(toFail: popGesture)
+            wiredScrollView = scrollView
+            wiredPopGesture = popGesture
+        }
+    }
+}
+#endif
