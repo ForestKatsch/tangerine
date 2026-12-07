@@ -319,34 +319,42 @@ private struct PagedCommentPager: View {
         )
     }
 
+    private var pageIndicator: some View {
+        PageDotIndicator(
+            count: siblings.count,
+            activeIndex: liveActiveIndex
+        )
+        .padding(.horizontal, horizontalPadding)
+        .frame(maxWidth: maxContentWidth, alignment: .leading)
+        .frame(maxWidth: .infinity)
+        .padding(horizontalSafeAreaInsets)
+        .padding(.top, depth == 0 ? 4 : 2)
+        .padding(.bottom, 2)
+    }
+
     var body: some View {
-        if siblings.count <= 1, let only = siblings.first {
-            PagedCommentNode(
-                comment: only,
-                depth: depth,
-                post: post,
-                horizontalPadding: horizontalPadding,
-                horizontalSafeAreaInsets: horizontalSafeAreaInsets,
-                maxContentWidth: maxContentWidth,
-                allowsCommentActions: allowsCommentActions,
-                selection: $selection,
-                onReply: onReply,
-                onEdit: onEdit,
-                onDelete: onDelete,
-                onError: onError
-            )
+        if siblings.count == 1, let only = siblings.first {
+            VStack(alignment: .leading, spacing: 0) {
+                pageIndicator
+
+                PagedCommentNode(
+                    comment: only,
+                    depth: depth,
+                    post: post,
+                    horizontalPadding: horizontalPadding,
+                    horizontalSafeAreaInsets: horizontalSafeAreaInsets,
+                    maxContentWidth: maxContentWidth,
+                    allowsCommentActions: allowsCommentActions,
+                    selection: $selection,
+                    onReply: onReply,
+                    onEdit: onEdit,
+                    onDelete: onDelete,
+                    onError: onError
+                )
+            }
         } else if !siblings.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                PageDotIndicator(
-                    count: siblings.count,
-                    activeIndex: liveActiveIndex
-                )
-                .padding(.horizontal, horizontalPadding)
-                .frame(maxWidth: maxContentWidth, alignment: .leading)
-                .frame(maxWidth: .infinity)
-                .padding(horizontalSafeAreaInsets)
-                .padding(.top, depth == 0 ? 4 : 2)
-                .padding(.bottom, 2)
+                pageIndicator
 
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 0) {
@@ -479,16 +487,6 @@ private struct PagedCommentNode: View {
             .padding(horizontalSafeAreaInsets)
 
             if !comment.children.isEmpty {
-                if comment.children.count == 1 {
-                    Rectangle()
-                        .fill(.separator)
-                        .frame(height: 1)
-                        .padding(.horizontal, horizontalPadding)
-                        .frame(maxWidth: maxContentWidth)
-                        .frame(maxWidth: .infinity)
-                        .padding(horizontalSafeAreaInsets)
-                }
-
                 PagedCommentPager(
                     parentKey: comment.id,
                     siblings: comment.children,
