@@ -869,24 +869,22 @@ struct PagedCommentChainTests {
         )
     }
 
-    @Test("Windows page indicator dots cleanly for small and large sibling counts")
-    func windowsPageIndicatorDots() {
-        let small = PageDotIndicator.dots(count: 3, activeIndex: 1)
-        #expect(small.map(\.index) == [0, 1, 2])
-        #expect(small.map(\.isActive) == [false, true, false])
-        #expect(small.map(\.scale) == [1.0, 1.0, 1.0])
-
-        let largeStart = PageDotIndicator.dots(count: 20, activeIndex: 0)
-        #expect(largeStart.map(\.index) == [0, 1, 2, 3, 4, 5, 6])
-        #expect(largeStart.first?.scale == 1.0)
-        #expect(largeStart.last?.scale == 0.5)
-
-        let largeMiddle = PageDotIndicator.dots(count: 20, activeIndex: 10)
-        #expect(largeMiddle.map(\.index) == [7, 8, 9, 10, 11, 12, 13])
-        #expect(largeMiddle.first?.scale == 0.5)
-        #expect(largeMiddle[3].isActive == true)
-        #expect(largeMiddle[3].scale == 1.0)
-        #expect(largeMiddle.last?.scale == 0.5)
+    @Test("Shows full dot row up to available width and falls back to X/Y counter when overflowing")
+    func adaptsPageIndicatorToAvailableWidth() {
+        // 360pt width fits floor((360 + 6) / 12) = 30 dots at 6pt size + 6pt spacing.
+        #expect(PageDotIndicator.maxFittingDots(forWidth: 360) == 30)
+        #expect(PageDotIndicator.displayMode(count: 12, activeIndex: 2, availableWidth: 360) == .dots(count: 12))
+        #expect(PageDotIndicator.displayMode(count: 30, activeIndex: 0, availableWidth: 360) == .dots(count: 30))
+        #expect(
+            PageDotIndicator.displayMode(count: 31, activeIndex: 4, availableWidth: 360)
+                == .counter(current: 5, total: 31)
+        )
+        // Narrower width falls back earlier.
+        #expect(PageDotIndicator.maxFittingDots(forWidth: 114) == 10)
+        #expect(
+            PageDotIndicator.displayMode(count: 11, activeIndex: 0, availableWidth: 114)
+                == .counter(current: 1, total: 11)
+        )
     }
 }
 

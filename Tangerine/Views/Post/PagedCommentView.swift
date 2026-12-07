@@ -134,71 +134,87 @@ struct PagedCommentTree: View {
     }
 }
 
-/// Compact windowed page-dot indicator displayed directly above a multi-sibling pager, scaling
-/// edge dots down smoothly when there are more siblings than fit in the dot window.
+/// Leading-aligned page indicator displayed directly above a multi-sibling pager. Renders a dot
+/// for every sibling when they fit within the available width, falling back cleanly to `X / Y`
+/// when there are too many siblings to fit.
 struct PageDotIndicator: View {
-    struct Dot: Identifiable, Hashable, Sendable {
-        let index: Int
-        let isActive: Bool
-        let scale: CGFloat
-
-        var id: Int { index }
+    enum DisplayMode: Equatable, Sendable {
+        case dots(count: Int)
+        case counter(current: Int, total: Int)
     }
 
     let count: Int
     let activeIndex: Int
 
-    private static let dotSize: CGFloat = 6
+    @State
+    private var availableWidth: CGFloat = 0
 
-    nonisolated static func dots(count: Int, activeIndex: Int, maxVisible: Int = 7) -> [Dot] {
-        guard count > 1 else { return [] }
-        let clampedActive = min(max(activeIndex, 0), count - 1)
-        let windowSize = min(count, max(maxVisible, 3))
+    nonisolated static let dotSize: CGFloat = 6
+    nonisolated static let dotSpacing: CGFloat = 6
 
-        let start: Int
-        let end: Int
-        if count <= windowSize {
-            start = 0
-            end = count - 1
+    nonisolated static func maxFittingDots(forWidth width: CGFloat) -> Int {
+        guard width >= dotSize else { return 0 }
+        return Int(floor((width + dotSpacing) / (dotSize + dotSpacing)))
+    }
+
+    nonisolated static func displayMode(
+        count: Int,
+        activeIndex: Int,
+        availableWidth: CGFloat
+    ) -> DisplayMode {
+        let clampedActive = count > 0 ? min(max(activeIndex, 0), count - 1) : 0
+        // Before the first geometry pass reports width, assume a conservative compact width
+        // (~24 dots) so short lists never flash as a counter.
+        let capacity = availableWidth > 0 ? maxFittingDots(forWidth: availableWidth) : 24
+        if count <= capacity {
+            return .dots(count: count)
         } else {
-            let half = windowSize / 2
-            start = min(max(clampedActive - half, 0), count - windowSize)
-            end = start + windowSize - 1
-        }
-
-        let hasMoreLeading = start > 0
-        let hasMoreTrailing = end < count - 1
-
-        return (start ... end).map { index in
-            let isActive = index == clampedActive
-            let scale: CGFloat
-            if isActive {
-                scale = 1.0
-            } else if (hasMoreLeading && index == start) || (hasMoreTrailing && index == end) {
-                scale = 0.5
-            } else if (hasMoreLeading && index == start + 1) || (hasMoreTrailing && index == end - 1) {
-                scale = 0.75
-            } else {
-                scale = 1.0
-            }
-            return Dot(index: index, isActive: isActive, scale: scale)
+            return .counter(current: clampedActive + 1, total: count)
         }
     }
 
     var body: some View {
-        let items = Self.dots(count: count, activeIndex: activeIndex)
+        let clampedActive = count > 0 ? min(max(activeIndex, 0), count - 1) : 0
+        let mode = Self.displayMode(
+            count: count,
+            activeIndex: clampedActive,
+            availableWidth: availableWidth
+        )
 
-        HStack(spacing: 6) {
-            ForEach(items) { dot in
-                Circle()
-                    .fill(dot.isActive ? Color.primary.opacity(0.75) : Color.primary.opacity(0.2))
-                    .frame(width: Self.dotSize, height: Self.dotSize)
-                    .scaleEffect(dot.scale)
+        Group {
+            switch mode {
+            case let .dots(dotCount):
+                HStack(spacing: Self.dotSpacing) {
+                    ForEach(0 ..< dotCount, id: \.self) { index in
+                        Circle()
+                            .fill(
+                                index == clampedActive
+                                    ? Color.primary.opacity(0.75)
+                                    : Color.primary.opacity(0.2)
+                            )
+                            .frame(width: Self.dotSize, height: Self.dotSize)
+                    }
+                }
+                .frame(height: 14, alignment: .center)
+                .animation(.snappy(duration: 0.2), value: clampedActive)
+
+            case let .counter(current, total):
+                Text("\(current) / \(total)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(height: 14, alignment: .center)
             }
         }
-        .animation(.snappy(duration: 0.2), value: activeIndex)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { newWidth in
+            if abs(availableWidth - newWidth) > 0.5 {
+                availableWidth = newWidth
+            }
+        }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(activeIndex + 1) / \(count)"))
+        .accessibilityLabel(Text("\(clampedActive + 1) / \(count)"))
     }
 }
 
@@ -322,7 +338,8 @@ private struct PagedCommentPager: View {
                     count: siblings.count,
                     activeIndex: liveActiveIndex
                 )
-                .frame(maxWidth: maxContentWidth)
+                .padding(.horizontal, horizontalPadding)
+                .frame(maxWidth: maxContentWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
                 .padding(horizontalSafeAreaInsets)
                 .padding(.top, depth == 0 ? 4 : 2)
