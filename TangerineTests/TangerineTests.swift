@@ -868,6 +868,26 @@ struct PagedCommentChainTests {
                 == ["D", "E", "G"]
         )
     }
+
+    @Test("Windows page indicator dots cleanly for small and large sibling counts")
+    func windowsPageIndicatorDots() {
+        let small = PageDotIndicator.dots(count: 3, activeIndex: 1)
+        #expect(small.map(\.index) == [0, 1, 2])
+        #expect(small.map(\.isActive) == [false, true, false])
+        #expect(small.map(\.scale) == [1.0, 1.0, 1.0])
+
+        let largeStart = PageDotIndicator.dots(count: 20, activeIndex: 0)
+        #expect(largeStart.map(\.index) == [0, 1, 2, 3, 4, 5, 6])
+        #expect(largeStart.first?.scale == 1.0)
+        #expect(largeStart.last?.scale == 0.5)
+
+        let largeMiddle = PageDotIndicator.dots(count: 20, activeIndex: 10)
+        #expect(largeMiddle.map(\.index) == [7, 8, 9, 10, 11, 12, 13])
+        #expect(largeMiddle.first?.scale == 0.5)
+        #expect(largeMiddle[3].isActive == true)
+        #expect(largeMiddle[3].scale == 1.0)
+        #expect(largeMiddle.last?.scale == 0.5)
+    }
 }
 
 @Suite("Search & User Comments")

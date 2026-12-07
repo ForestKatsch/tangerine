@@ -134,6 +134,74 @@ struct PagedCommentTree: View {
     }
 }
 
+/// Compact windowed page-dot indicator displayed directly above a multi-sibling pager, scaling
+/// edge dots down smoothly when there are more siblings than fit in the dot window.
+struct PageDotIndicator: View {
+    struct Dot: Identifiable, Hashable, Sendable {
+        let index: Int
+        let isActive: Bool
+        let scale: CGFloat
+
+        var id: Int { index }
+    }
+
+    let count: Int
+    let activeIndex: Int
+
+    private static let dotSize: CGFloat = 6
+
+    nonisolated static func dots(count: Int, activeIndex: Int, maxVisible: Int = 7) -> [Dot] {
+        guard count > 1 else { return [] }
+        let clampedActive = min(max(activeIndex, 0), count - 1)
+        let windowSize = min(count, max(maxVisible, 3))
+
+        let start: Int
+        let end: Int
+        if count <= windowSize {
+            start = 0
+            end = count - 1
+        } else {
+            let half = windowSize / 2
+            start = min(max(clampedActive - half, 0), count - windowSize)
+            end = start + windowSize - 1
+        }
+
+        let hasMoreLeading = start > 0
+        let hasMoreTrailing = end < count - 1
+
+        return (start ... end).map { index in
+            let isActive = index == clampedActive
+            let scale: CGFloat
+            if isActive {
+                scale = 1.0
+            } else if (hasMoreLeading && index == start) || (hasMoreTrailing && index == end) {
+                scale = 0.5
+            } else if (hasMoreLeading && index == start + 1) || (hasMoreTrailing && index == end - 1) {
+                scale = 0.75
+            } else {
+                scale = 1.0
+            }
+            return Dot(index: index, isActive: isActive, scale: scale)
+        }
+    }
+
+    var body: some View {
+        let items = Self.dots(count: count, activeIndex: activeIndex)
+
+        HStack(spacing: 6) {
+            ForEach(items) { dot in
+                Circle()
+                    .fill(dot.isActive ? Color.primary.opacity(0.75) : Color.primary.opacity(0.2))
+                    .frame(width: Self.dotSize, height: Self.dotSize)
+                    .scaleEffect(dot.scale)
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: activeIndex)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("\(activeIndex + 1) / \(count)"))
+    }
+}
+
 private struct PagedCommentPager: View {
     let parentKey: String
     let siblings: [Comment]
@@ -206,6 +274,12 @@ private struct PagedCommentPager: View {
         return min(max(raw, 0), siblings.count - 1)
     }
 
+    private var liveActiveIndex: Int {
+        guard !siblings.isEmpty else { return 0 }
+        let rounded = Int(scrollProgress.rounded())
+        return min(max(rounded, 0), siblings.count - 1)
+    }
+
     private var selectedCommentId: Comment.ID? {
         siblings.indices.contains(selectedIndex) ? siblings[selectedIndex].id : nil
     }
@@ -231,7 +305,6 @@ private struct PagedCommentPager: View {
             PagedCommentNode(
                 comment: only,
                 depth: depth,
-                siblingPosition: nil,
                 post: post,
                 horizontalPadding: horizontalPadding,
                 horizontalSafeAreaInsets: horizontalSafeAreaInsets,
@@ -244,53 +317,64 @@ private struct PagedCommentPager: View {
                 onError: onError
             )
         } else if !siblings.isEmpty {
-            ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 0) {
-                    ForEach(Array(siblings.enumerated()), id: \.element.id) { index, sibling in
-                        PagedCommentNode(
-                            comment: sibling,
-                            depth: depth,
-                            siblingPosition: (index: index + 1, total: siblings.count),
-                            post: post,
-                            horizontalPadding: horizontalPadding,
-                            horizontalSafeAreaInsets: horizontalSafeAreaInsets,
-                            maxContentWidth: maxContentWidth,
-                            allowsCommentActions: allowsCommentActions,
-                            selection: $selection,
-                            onReply: onReply,
-                            onEdit: onEdit,
-                            onDelete: onDelete,
-                            onError: onError
-                        )
-                        .fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self) { proxy in
-                            proxy.size.height
-                        } action: { height in
-                            if height > 0, abs((siblingHeights[sibling.id] ?? 0) - height) > 0.5 {
-                                siblingHeights[sibling.id] = height
+            VStack(alignment: .leading, spacing: 0) {
+                PageDotIndicator(
+                    count: siblings.count,
+                    activeIndex: liveActiveIndex
+                )
+                .frame(maxWidth: maxContentWidth)
+                .frame(maxWidth: .infinity)
+                .padding(horizontalSafeAreaInsets)
+                .padding(.top, depth == 0 ? 4 : 2)
+                .padding(.bottom, 2)
+
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 0) {
+                        ForEach(siblings) { sibling in
+                            PagedCommentNode(
+                                comment: sibling,
+                                depth: depth,
+                                post: post,
+                                horizontalPadding: horizontalPadding,
+                                horizontalSafeAreaInsets: horizontalSafeAreaInsets,
+                                maxContentWidth: maxContentWidth,
+                                allowsCommentActions: allowsCommentActions,
+                                selection: $selection,
+                                onReply: onReply,
+                                onEdit: onEdit,
+                                onDelete: onDelete,
+                                onError: onError
+                            )
+                            .fixedSize(horizontal: false, vertical: true)
+                            .onGeometryChange(for: CGFloat.self) { proxy in
+                                proxy.size.height
+                            } action: { height in
+                                if height > 0, abs((siblingHeights[sibling.id] ?? 0) - height) > 0.5 {
+                                    siblingHeights[sibling.id] = height
+                                }
                             }
+                            .frame(height: activeHeight, alignment: .top)
+                            .clipped()
+                            .containerRelativeFrame(.horizontal)
+                            .id(sibling.id)
                         }
-                        .frame(height: activeHeight, alignment: .top)
-                        .clipped()
-                        .containerRelativeFrame(.horizontal)
-                        .id(sibling.id)
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollIndicators(.hidden)
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $scrolledId)
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    let width = geometry.containerSize.width
+                    guard width > 0 else { return CGFloat(selectedIndex) }
+                    return (geometry.contentOffset.x + geometry.contentInsets.leading) / width
+                } action: { _, newProgress in
+                    if abs(scrollProgress - newProgress) > 0.001 {
+                        scrollProgress = newProgress
                     }
                 }
-                .scrollTargetLayout()
+                .frame(height: activeHeight, alignment: .top)
             }
-            .scrollIndicators(.hidden)
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $scrolledId)
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                let width = geometry.containerSize.width
-                guard width > 0 else { return CGFloat(selectedIndex) }
-                return (geometry.contentOffset.x + geometry.contentInsets.leading) / width
-            } action: { _, newProgress in
-                if abs(scrollProgress - newProgress) > 0.001 {
-                    scrollProgress = newProgress
-                }
-            }
-            .frame(height: activeHeight, alignment: .top)
             .onChange(of: naturalHeight, initial: true) { _, newHeight in
                 if let newHeight, newHeight > highWaterHeight {
                     highWaterHeight = newHeight
@@ -337,7 +421,6 @@ private struct PagedCommentPager: View {
 private struct PagedCommentNode: View {
     let comment: Comment
     let depth: Int
-    let siblingPosition: (index: Int, total: Int)?
     let post: Post?
     let horizontalPadding: CGFloat
     let horizontalSafeAreaInsets: EdgeInsets
@@ -358,7 +441,6 @@ private struct PagedCommentNode: View {
             CommentView(
                 comment,
                 post: post,
-                siblingPosition: siblingPosition,
                 onReply: onReply.map { reply in { reply(comment) } },
                 onEdit: onEdit.map { edit in { edit(comment) } },
                 onDelete: onDelete.map { delete in { delete(comment) } },
@@ -372,13 +454,15 @@ private struct PagedCommentNode: View {
             .padding(horizontalSafeAreaInsets)
 
             if !comment.children.isEmpty {
-                Rectangle()
-                    .fill(.separator)
-                    .frame(height: 1)
-                    .padding(.horizontal, horizontalPadding)
-                    .frame(maxWidth: maxContentWidth)
-                    .frame(maxWidth: .infinity)
-                    .padding(horizontalSafeAreaInsets)
+                if comment.children.count == 1 {
+                    Rectangle()
+                        .fill(.separator)
+                        .frame(height: 1)
+                        .padding(.horizontal, horizontalPadding)
+                        .frame(maxWidth: maxContentWidth)
+                        .frame(maxWidth: .infinity)
+                        .padding(horizontalSafeAreaInsets)
+                }
 
                 PagedCommentPager(
                     parentKey: comment.id,
