@@ -276,6 +276,16 @@
         }
       }
     },
+    "action.downvote" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downvote"
+          }
+        }
+      }
+    },
     "action.favorite" : {
       "localizations" : {
         "en" : {
@@ -312,6 +322,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Save"
+          }
+        }
+      }
+    },
+    "action.undown" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove Downvote"
           }
         }
       }

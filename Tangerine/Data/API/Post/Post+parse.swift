@@ -148,7 +148,7 @@ extension Post {
             let nextRow = try? row.nextElementSibling()
             let score = nextRow?.text(of: ".score").flatMap(Parse.int)
             let voteInRow = Parse.voteState(in: row, itemId: optionId)
-            let voteInNext: (auth: String?, isUpvoted: Bool) = nextRow.map { Parse.voteState(in: $0, itemId: optionId) } ?? (nil, false)
+            let voteInNext = nextRow.map { Parse.voteState(in: $0, itemId: optionId) } ?? .none
             return PollOption(
                 id: optionId,
                 text: text,
@@ -205,6 +205,8 @@ extension Post {
             indent: indent,
             upvoteAuth: vote.auth,
             isUpvoted: vote.isUpvoted,
+            isDownvoted: vote.isDownvoted,
+            canDownvote: vote.canDownvote,
             canEdit: canEdit,
             canDelete: canDelete
         )

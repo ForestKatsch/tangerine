@@ -19,8 +19,16 @@ struct Comment: Identifiable, Hashable, Sendable {
     let children: [Comment]
     let upvoteAuth: String?
     let isUpvoted: Bool
+    let isDownvoted: Bool
+    let canDownvote: Bool
     let canEdit: Bool
     let canDelete: Bool
+
+    var voteDirection: VoteDirection {
+        if isUpvoted { return .up }
+        if isDownvoted { return .down }
+        return .none
+    }
 
     var text: String? {
         content?.plainText
@@ -37,6 +45,8 @@ struct Comment: Identifiable, Hashable, Sendable {
         children: [Comment] = [],
         upvoteAuth: String? = nil,
         isUpvoted: Bool = false,
+        isDownvoted: Bool = false,
+        canDownvote: Bool = false,
         canEdit: Bool = false,
         canDelete: Bool = false
     ) {
@@ -55,6 +65,8 @@ struct Comment: Identifiable, Hashable, Sendable {
         self.children = children
         self.upvoteAuth = upvoteAuth
         self.isUpvoted = isUpvoted
+        self.isDownvoted = isDownvoted
+        self.canDownvote = canDownvote
         self.canEdit = canEdit
         self.canDelete = canDelete
     }
@@ -78,6 +90,8 @@ struct Comment: Identifiable, Hashable, Sendable {
             children: children,
             upvoteAuth: upvoteAuth,
             isUpvoted: isUpvoted,
+            isDownvoted: isDownvoted,
+            canDownvote: canDownvote,
             canEdit: canEdit,
             canDelete: canDelete
         )

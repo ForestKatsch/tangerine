@@ -49,9 +49,9 @@ final class AccountManager {
     private(set) var username: String?
     private(set) var karma: Int?
 
-    /// Local optimistic overrides so upvotes, favorites, and hides feel instantaneous across views
+    /// Local optimistic overrides so votes, favorites, and hides feel instantaneous across views
     /// before the next server refresh completes.
-    private var optimisticUpvotes: [String: Bool] = [:]
+    private var optimisticVotes: [String: VoteDirection] = [:]
     private var optimisticFavorites: [String: Bool] = [:]
     private(set) var hiddenPostIDs: Set<String> = []
 
@@ -71,9 +71,14 @@ final class AccountManager {
         }
     }
 
+    /// Returns the effective vote direction for `itemId`, preferring any local optimistic update.
+    func voteDirection(itemId: String, serverDirection: VoteDirection) -> VoteDirection {
+        optimisticVotes[itemId] ?? serverDirection
+    }
+
     /// Returns the effective upvote state for `itemId`, preferring any local optimistic toggle.
     func isUpvoted(itemId: String, serverValue: Bool) -> Bool {
-        optimisticUpvotes[itemId] ?? serverValue
+        voteDirection(itemId: itemId, serverDirection: serverValue ? .up : .none) == .up
     }
 
     /// Returns the effective favorite state for `itemId`, preferring any local optimistic toggle.
@@ -84,10 +89,11 @@ final class AccountManager {
     /// Returns the adjusted score reflecting any local optimistic vote delta.
     func adjustedScore(itemId: String, serverScore: Int?, serverUpvoted: Bool) -> Int? {
         guard let serverScore else { return nil }
-        guard let local = optimisticUpvotes[itemId], local != serverUpvoted else {
+        let serverDirection: VoteDirection = serverUpvoted ? .up : .none
+        guard let local = optimisticVotes[itemId], local != serverDirection else {
             return serverScore
         }
-        return serverScore + (local ? 1 : -1)
+        return serverScore + (local.rawValue - serverDirection.rawValue)
     }
 
     /// Signs into Hacker News with `username` and `password`. Only the resulting `user` session
@@ -115,7 +121,7 @@ final class AccountManager {
             keychain?.save(cookie.value, account: "user-cookie")
             self.username = authenticatedUser
             self.karma = Parse.sessionKarma(in: document)
-            optimisticUpvotes.removeAll()
+            optimisticVotes.removeAll()
             optimisticFavorites.removeAll()
             return
         }
@@ -138,7 +144,7 @@ final class AccountManager {
         Self.clearSessionCookies()
         username = nil
         karma = nil
-        optimisticUpvotes.removeAll()
+        optimisticVotes.removeAll()
         optimisticFavorites.removeAll()
         hiddenPostIDs.removeAll()
     }
@@ -156,10 +162,24 @@ final class AccountManager {
     /// Toggles an upvote on a post or comment. Uses `knownAuth` when available, otherwise fetches
     /// a fresh auth token from the item page first.
     func toggleUpvote(itemId: String, currentlyUpvoted: Bool, knownAuth: String?) async throws {
-        guard isSignedIn else { throw AccountError.notSignedIn }
+        let current: VoteDirection = currentlyUpvoted ? .up : .none
+        let target: VoteDirection = currentlyUpvoted ? .none : .up
+        try await setVote(itemId: itemId, from: current, to: target, knownAuth: knownAuth)
+    }
 
-        let targetState = !currentlyUpvoted
-        optimisticUpvotes[itemId] = targetState
+    /// Sets the signed-in user's vote direction on an item (`.up`, `.down`, or `.none`). When
+    /// switching directly between `.up` and `.down`, clears the existing vote with `how=un` first
+    /// as required by Hacker News.
+    func setVote(
+        itemId: String,
+        from current: VoteDirection,
+        to target: VoteDirection,
+        knownAuth: String?
+    ) async throws {
+        guard isSignedIn else { throw AccountError.notSignedIn }
+        guard current != target else { return }
+
+        optimisticVotes[itemId] = target
 
         do {
             let auth: String
@@ -170,12 +190,25 @@ final class AccountManager {
                 auth = try Self.resolveVoteAuth(in: page, itemId: itemId)
             }
 
-            let how = targetState ? "up" : "un"
-            let response = try await API.fetchHTML(API.voteURL(id: itemId, how: how, auth: auth))
-            try Self.checkActionResponse(response)
+            // Clear any existing opposite vote before applying the new one.
+            if current != .none {
+                let unResponse = try await API.fetchHTML(API.voteURL(id: itemId, how: "un", auth: auth))
+                try Self.checkActionResponse(unResponse)
+            }
+
+            switch target {
+            case .up:
+                let response = try await API.fetchHTML(API.voteURL(id: itemId, how: "up", auth: auth))
+                try Self.checkActionResponse(response)
+            case .down:
+                let response = try await API.fetchHTML(API.voteURL(id: itemId, how: "down", auth: auth))
+                try Self.checkActionResponse(response)
+            case .none:
+                break
+            }
         } catch {
             // Revert optimistic state on failure.
-            optimisticUpvotes[itemId] = currentlyUpvoted
+            optimisticVotes[itemId] = current
             throw error
         }
     }

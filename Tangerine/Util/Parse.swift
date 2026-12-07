@@ -8,6 +8,25 @@
 import Foundation
 import SwiftSoup
 
+/// Direction of the signed-in user's vote on an HN item.
+enum VoteDirection: Int, Hashable, Sendable {
+    case down = -1
+    case none = 0
+    case up = 1
+}
+
+/// Parsed voting controls and current state for a single HN item.
+struct VoteState: Hashable, Sendable {
+    static let none = VoteState(auth: nil, direction: .none, canDownvote: false)
+
+    let auth: String?
+    let direction: VoteDirection
+    let canDownvote: Bool
+
+    var isUpvoted: Bool { direction == .up }
+    var isDownvoted: Bool { direction == .down }
+}
+
 extension Element {
     /// The first element matching `query`.
     func first(_ query: String) -> Element? {
@@ -133,14 +152,32 @@ enum Parse {
         document.text(of: "span#karma").flatMap { Int($0) }
     }
 
-    /// Extracts the vote `auth` token and whether `itemId` is already upvoted from a listing row,
-    /// `.fatitem`, or comment row.
-    static func voteState(in element: Element, itemId: String) -> (auth: String?, isUpvoted: Bool) {
+    /// Extracts the vote `auth` token, current vote direction, and whether downvoting is available
+    /// for `itemId` from a listing row, `.fatitem`, or comment row.
+    static func voteState(in element: Element, itemId: String) -> VoteState {
         let upLink = element.first("a#up_\(itemId)")
+        let downLink = element.first("a#down_\(itemId)")
         let unLink = element.first("a#un_\(itemId)")
-        let isUpvoted = (upLink?.hasClass("nosee") == true) || unLink != nil
-        let auth = queryParam("auth", from: upLink) ?? queryParam("auth", from: unLink)
-        return (auth, isUpvoted)
+
+        let auth = queryParam("auth", from: upLink)
+            ?? queryParam("auth", from: downLink)
+            ?? queryParam("auth", from: unLink)
+
+        let unText = (try? unLink?.text())?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+
+        let direction: VoteDirection
+        if unLink != nil {
+            direction = (unText == "undown") ? .down : .up
+        } else if upLink?.hasClass("nosee") == true {
+            direction = .up
+        } else {
+            direction = .none
+        }
+
+        let canDownvote = (downLink != nil) || (direction == .down)
+        return VoteState(auth: auth, direction: direction, canDownvote: canDownvote)
     }
 
     /// Extracts the favorite `auth` token and current favorite status from an item's subtext/header.

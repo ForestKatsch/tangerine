@@ -26,16 +26,23 @@ struct CommentView: View {
     private var voteHapticCount = 0
 
     @State
-    private var lastVoteWasUp = false
+    private var lastVoteWasActive = false
 
     private var account: AccountManager { AccountManager.shared }
 
-    private var isUpvoted: Bool {
-        account.isUpvoted(itemId: comment.id, serverValue: comment.isUpvoted)
+    private var currentVote: VoteDirection {
+        account.voteDirection(itemId: comment.id, serverDirection: comment.voteDirection)
     }
+
+    private var isUpvoted: Bool { currentVote == .up }
+    private var isDownvoted: Bool { currentVote == .down }
 
     private var canVote: Bool {
         account.isSignedIn && comment.upvoteAuth != nil
+    }
+
+    private var canDownvote: Bool {
+        canVote && comment.canDownvote
     }
 
     init(
@@ -130,7 +137,7 @@ struct CommentView: View {
 
             if canVote, !isCollapsed {
                 Button {
-                    Task { await toggleVote() }
+                    Task { await toggleVote(.up) }
                 } label: {
                     Image(systemName: isUpvoted ? "arrowtriangle.up.fill" : "arrowtriangle.up")
                         .font(.caption.weight(.semibold))
@@ -141,6 +148,21 @@ struct CommentView: View {
                 .buttonStyle(.plain)
                 .disabled(isVoting)
                 .accessibilityLabel(isUpvoted ? Text("action.unvote") : Text("action.upvote"))
+
+                if canDownvote {
+                    Button {
+                        Task { await toggleVote(.down) }
+                    } label: {
+                        Image(systemName: isDownvoted ? "arrowtriangle.down.fill" : "arrowtriangle.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(isDownvoted ? AnyShapeStyle(.indigo) : AnyShapeStyle(.secondary))
+                            .frame(width: .icon, height: .icon)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isVoting)
+                    .accessibilityLabel(isDownvoted ? Text("action.undown") : Text("action.downvote"))
+                }
             }
 
             if let onToggleCollapse {
@@ -163,11 +185,21 @@ struct CommentView: View {
 
                     if canVote {
                         Button {
-                            Task { await toggleVote() }
+                            Task { await toggleVote(.up) }
                         } label: {
                             Label(
                                 isUpvoted ? "action.unvote" : "action.upvote",
                                 systemImage: isUpvoted ? "arrowtriangle.up.fill" : "arrowtriangle.up"
+                            )
+                        }
+                    }
+                    if canDownvote {
+                        Button {
+                            Task { await toggleVote(.down) }
+                        } label: {
+                            Label(
+                                isDownvoted ? "action.undown" : "action.downvote",
+                                systemImage: isDownvoted ? "arrowtriangle.down.fill" : "arrowtriangle.down"
                             )
                         }
                     }
@@ -234,24 +266,26 @@ struct CommentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .sensoryFeedback(trigger: voteHapticCount) { _, _ in
-            lastVoteWasUp
+            lastVoteWasActive
                 ? .impact(flexibility: .solid, intensity: 0.75)
                 : .impact(flexibility: .soft, intensity: 0.45)
         }
     }
 
-    private func toggleVote() async {
-        let targetUp = !isUpvoted
-        lastVoteWasUp = targetUp
+    private func toggleVote(_ direction: VoteDirection) async {
+        let previous = currentVote
+        let target: VoteDirection = (previous == direction) ? .none : direction
+        lastVoteWasActive = target != .none
         voteHapticCount += 1
 
         isVoting = true
         defer { isVoting = false }
 
         do {
-            try await account.toggleUpvote(
+            try await account.setVote(
                 itemId: comment.id,
-                currentlyUpvoted: !targetUp,
+                from: previous,
+                to: target,
                 knownAuth: comment.upvoteAuth
             )
         } catch {

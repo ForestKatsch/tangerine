@@ -733,6 +733,76 @@ struct AccountTests {
             try AccountManager.resolveVoteAuth(in: signedOutDoc, itemId: "50787903")
         }
     }
+
+    @Test("Parses downvote availability and undown state on comments")
+    func parsesCommentDownvoteState() throws {
+        let html = """
+        <html><body><table id="hnmain"><tr id="bigbox"><td>
+        <table class="fatitem">
+          <tr class="athing submission" id="100">
+            <td class="title"><span class="titleline"><a href="https://example.com/">Story</a></span></td>
+          </tr>
+          <tr><td colspan="2"></td><td class="subtext"><span class="subline">
+            <span class="score">10 points</span> by <a href="user?id=alice">alice</a>
+          </span></td></tr>
+        </table>
+        <table class="comment-tree">
+          <tr class="athing comtr" id="201"><td><table><tr>
+            <td class="ind" indent="0"></td>
+            <td class="votelinks"><center>
+              <a id="up_201" href="vote?id=201&amp;how=up&amp;auth=tok201"></a>
+              <a id="down_201" href="vote?id=201&amp;how=down&amp;auth=tok201"></a>
+            </center></td>
+            <td class="default">
+              <span class="comhead"><a href="user?id=bob">bob</a></span>
+              <div class="comment"><div class="commtext c00">Can downvote me</div></div>
+            </td>
+          </tr></table></td></tr>
+          <tr class="athing comtr" id="202"><td><table><tr>
+            <td class="ind" indent="0"></td>
+            <td class="votelinks"><center>
+              <a id="up_202" class="clicky nosee" href="vote?id=202&amp;how=up&amp;auth=tok202"></a>
+              <a id="down_202" class="clicky nosee" href="vote?id=202&amp;how=down&amp;auth=tok202"></a>
+            </center></td>
+            <td class="default">
+              <span class="comhead"><a href="user?id=carol">carol</a> | <a id="un_202" href="vote?id=202&amp;how=un&amp;auth=tok202">undown</a></span>
+              <div class="comment"><div class="commtext c00">Already downvoted</div></div>
+            </td>
+          </tr></table></td></tr>
+          <tr class="athing comtr" id="203"><td><table><tr>
+            <td class="ind" indent="0"></td>
+            <td class="votelinks"><center>
+              <a id="up_203" href="vote?id=203&amp;how=up&amp;auth=tok203"></a>
+            </center></td>
+            <td class="default">
+              <span class="comhead"><a href="user?id=dave">dave</a></span>
+              <div class="comment"><div class="commtext c00">Upvote only</div></div>
+            </td>
+          </tr></table></td></tr>
+        </table>
+        </td></tr></table></body></html>
+        """
+
+        let post = try Post.parse(fromPostPage: SwiftSoup.parse(html), postId: "100")
+        #expect(post.comments.count == 3)
+
+        let c1 = post.comments[0]
+        #expect(c1.upvoteAuth == "tok201")
+        #expect(c1.canDownvote == true)
+        #expect(c1.voteDirection == .none)
+
+        let c2 = post.comments[1]
+        #expect(c2.upvoteAuth == "tok202")
+        #expect(c2.canDownvote == true)
+        #expect(c2.isDownvoted == true)
+        #expect(c2.isUpvoted == false)
+        #expect(c2.voteDirection == .down)
+
+        let c3 = post.comments[2]
+        #expect(c3.upvoteAuth == "tok203")
+        #expect(c3.canDownvote == false)
+        #expect(c3.voteDirection == .none)
+    }
 }
 
 @Suite("Paged Comment Chain")
